@@ -83,6 +83,7 @@ FORBIDDEN_TOP_FILES: frozenset[str] = frozenset({
     "studio_config.json",
     "studio_recipes.json",
     "studio_prompts.json",
+    "studio_task_history.json",
 })
 
 EXCLUDED_SUFFIXES: frozenset[str] = frozenset({

@@ -101,7 +101,7 @@ class UpdaterSecurityAndLifecycleTests(unittest.TestCase):
                 updater.validate_update_archive(slip_zip)
 
             # Forbidden runtime/config files
-            for forbidden in ("studio_config.json", "studio_recipes.json", "studio_prompts.json", "bin/tela.exe", "outputs/a.mp4", ".git/HEAD"):
+            for forbidden in ("studio_config.json", "studio_recipes.json", "studio_prompts.json", "studio_task_history.json", "bin/tela.exe", "outputs/a.mp4", ".git/HEAD"):
                 bad_zip = d / f"bad_{forbidden.replace('/', '_')}.zip"
                 _make_valid_release_zip(bad_zip, "0.3.7", {forbidden: b"oops"})
                 with self.assertRaises(ValueError, msg=f"Should reject {forbidden}"):
@@ -165,6 +165,7 @@ class UpdaterSecurityAndLifecycleTests(unittest.TestCase):
             (root / "studio_config.json").write_text('{"llm_api_key":"secret-keep"}', encoding="utf-8")
             (root / "studio_recipes.json").write_text('[{"id":"u1"}]', encoding="utf-8")
             (root / "studio_prompts.json").write_text('[{"id":"p1","kind":"video","text":"keep me"}]', encoding="utf-8")
+            (root / "studio_task_history.json").write_text('[{"id":"h1","kind":"video","status":"done"}]', encoding="utf-8")
             (root / "bin").mkdir()
             (root / "bin/tela.exe").write_bytes(b"TELA_BINARY_KEEP")
             (root / "presets").mkdir()
@@ -209,6 +210,7 @@ class UpdaterSecurityAndLifecycleTests(unittest.TestCase):
             self.assertEqual((root / "studio_config.json").read_text(encoding="utf-8"), '{"llm_api_key":"secret-keep"}')
             self.assertEqual((root / "studio_recipes.json").read_text(encoding="utf-8"), '[{"id":"u1"}]')
             self.assertEqual((root / "studio_prompts.json").read_text(encoding="utf-8"), '[{"id":"p1","kind":"video","text":"keep me"}]')
+            self.assertEqual((root / "studio_task_history.json").read_text(encoding="utf-8"), '[{"id":"h1","kind":"video","status":"done"}]')
             self.assertEqual((root / "bin/tela.exe").read_bytes(), b"TELA_BINARY_KEEP")
             self.assertEqual((root / "presets/custom.txt").read_text(encoding="utf-8"), "keep-preset")
             self.assertEqual((root / "outputs/videos/clip.mp4").read_bytes(), b"MP4_KEEP")

@@ -1,14 +1,14 @@
-# Tela Studio v0.3.8
+# Tela Studio v0.3.9
 
 [![Language: English | 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#language-support--多语言支持)
-[![Release: v0.3.8](https://img.shields.io/badge/Release-v0.3.8-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Release: v0.3.9](https://img.shields.io/badge/Release-v0.3.9-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
 [![Engine: tela v0.4.23](https://img.shields.io/badge/Best%20Engine-tela%20v0.4.23-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 **English** | [简体中文](./README.zh-CN.md) | [Changelog](./CHANGELOG.md)
 
 Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). `tela` is a native C++/CUDA CLI engine for running MiniMax-H3 (Ref2VA, FL2VA, H3-Image) and Viggle Remake models locally. Tela Studio wraps it in a clean desktop UI with dedicated **Beginner Mode** and **Pro Mode** workspaces, full **English / Simplified Chinese** switching, and **Multi-GPU** selection.
 
-![Tela Studio v0.3.8 Main Interface](./docs/screenshots/tela-studio-main.png)
+![Tela Studio v0.3.9 Main Interface](./docs/screenshots/tela-studio-main.png)
 
 > This repository contains only the interface layer (`studio/`, `启动Tela创作中台.bat`, localization assets, and tools). The `tela` engine, CUDA runtime libraries, and model weights are not bundled. This project is independent and not affiliated with Sfumato AI.
 
@@ -23,13 +23,13 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 - Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
 - See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
 
-## What's New in v0.3.8
+## What's New in v0.3.9
 
-- **Fixed Windows CRLF Silent Logs & Viggle Remake Live Progress**: Fixed a Windows `\r\n` bug in `TelaHudParser` that swallowed `tela.exe` output and blanked HUD rows, added deduplicated `[Tela]` phase/step milestone logs for Viggle Remake & H3 renders, and capped SSE replay so HUD frames are never dropped.
-- **Compact Collapsible Prompt Reuse (`Temp` + `Saved`)**: Added a collapsible **Prompt Reuse** list under every prompt box with 1-click fill. Unsaved prompts auto-save in session memory and clear automatically on next restart; explicitly saved prompts persist safely in `studio_prompts.json`.
-- **Restored Copy Logs, Clean Task Banner & Full Workbench Fixes**: Restored 1-click **Copy Logs**, replaced the duplicate collapse button with **Dismiss** plus a **Run Logs** reopen button beside **Open Outputs**, fixed Beginner Viggle Edit `@` autocomplete, per-tab gallery retention (24/tab), FL2VA clear buttons, and full gallery parameter reuse.
+- **Two-List Task Center (`Batch Queue` + `History`), Multi-Draw Seed Modes & Custom Output Paths**: Added a slide-over **Task Center** drawer (`Queue` button in top bar) cleanly separating active/queued renders (reorder, pause/resume, cancel, `+ Queue`, batch `×1..×10` with **Random / Incremental / Locked Same Seed** draw modes, optional custom `out_name` subfolders) from persisted **History** (`studio_task_history.json`, filter/search, 1-click rerun, parameter refill, batch delete) while keeping system tasks strictly isolated.
+- **1-Click Last Frame → Next Video Continuation ([Issue #6](https://github.com/panxxpan/Tela-H3-Studio/issues/6))**: Added a **Last Frame → Next Clip** button on the Video stage, Character Swap stage, and completed History rows (and via MCP) that extracts the exact final frame with two-stage FFmpeg tail-reverse and loads it directly as the next video's first frame (FL2VA or Single-Image).
+- **Hardened Opt-In LAN MCP Compute Server**: Keeps the WebUI strictly localhost-only (`127.0.0.1`) while offering an optional, disabled-by-default dedicated-port **LAN MCP Server** (`Settings`, default `17890`) with 256-bit Bearer Token auth, anti-DNS-rebinding Host/Origin validation, 10 strictly whitelisted compute-only tools (blocking settings, API keys, updates, `extra_args`, and raw disk paths), authenticated artifact downloads, opt-in firewall setup, and ready-to-paste MCP client JSON.
 
-> Full release history (including `v0.3.7` TrueColor Preview HUD & `@` autocomplete, `v0.3.6` verified auto-updater, and `v0.3.5` Viggle Remake): see **[CHANGELOG.md](./CHANGELOG.md)** ([中文更新日志](./CHANGELOG.zh-CN.md)).
+> Full release history (including `v0.3.8` CRLF/Viggle logs & Prompt Reuse, `v0.3.7` TrueColor Preview HUD & `@` autocomplete, `v0.3.6` verified auto-updater): see **[CHANGELOG.md](./CHANGELOG.md)** ([中文更新日志](./CHANGELOG.zh-CN.md)).
 
 ## Requirements
 
@@ -42,7 +42,7 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.3.8.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. Download `Tela-H3-Studio-v0.3.9.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
 2. Copy `studio/`, `run_tela.py`, and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text

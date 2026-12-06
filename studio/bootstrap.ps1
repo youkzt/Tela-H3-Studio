@@ -1,4 +1,4 @@
-﻿# Tela Studio v0.3.8 全环境自适应启动引导引擎 (UTF-8 with BOM)
+﻿# Tela Studio v0.3.9 全环境自适应启动引导引擎 (UTF-8 with BOM)
 $ErrorActionPreference = "Continue"
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8

@@ -10,10 +10,11 @@ python_embeded/
 venv/
 .venv/
 
-# 本地配置、提示词库、生成产物与缓存（可能包含用户 API Key）
+# 本地配置、提示词库、任务历史、生成产物与缓存（可能包含用户 API Key）
 studio_config.json
 studio_recipes.json
 studio_prompts.json
+studio_task_history.json
 outputs/
 models/
 dist_fan_bundle/

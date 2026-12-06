@@ -21,7 +21,7 @@ class LocalizationTests(unittest.TestCase):
 
     def test_all_backend_message_phrases_have_english_entries(self):
         en = json.loads((ROOT / 'studio/static/locales/en.json').read_text(encoding='utf-8'))
-        for filename in ('app.py', 'model_registry.py', 'updater.py'):
+        for filename in ('app.py', 'model_registry.py', 'updater.py', 'task_queue.py', 'mcp_server.py'):
             tree = ast.parse((ROOT / 'studio' / filename).read_text(encoding='utf-8'))
             for node in ast.walk(tree):
                 if isinstance(node, ast.Constant) and isinstance(node.value, str):

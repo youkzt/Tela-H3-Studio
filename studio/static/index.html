@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<title>Tela Studio v0.3.8</title>
+<title>Tela Studio v0.3.9</title>
 <style>
   :root {
     --bg: #F6F7F9;
@@ -652,47 +652,89 @@
   }
   .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
 
-  /* ================= TASK HISTORY ================= */
-  .h-layout { display: grid; grid-template-columns: 360px minmax(0, 1fr); gap: 14px; padding: 18px 22px; align-items: start; }
-  @media (max-width: 960px) { .h-layout { grid-template-columns: 1fr; } }
-  .th-list-card { padding: 12px; display: flex; flex-direction: column; gap: 9px; max-height: calc(100vh - 130px); position: sticky; top: 70px; }
-  .th-toolbar { display: grid; grid-template-columns: 1fr 1fr; gap: 7px; }
-  .th-toolbar input[type="text"] { grid-column: 1 / -1; }
-  .th-badges { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  .th-selall { display: flex; gap: 14px; font-size: 12px; color: var(--ink-2); align-items: center; }
-  .th-selall label { display: inline-flex; align-items: center; gap: 5px; cursor: pointer; }
-  .th-batch { display: flex; gap: 7px; align-items: center; flex-wrap: wrap; padding: 8px 10px; background: var(--blue-s); border: 1px solid var(--blue-l); border-radius: 10px; font-size: 12px; }
-  .th-rows { overflow-y: auto; display: flex; flex-direction: column; gap: 6px; padding-right: 2px; }
-  .th-row { display: flex; gap: 8px; align-items: flex-start; padding: 8px; border: 1px solid var(--line); border-radius: 10px; cursor: pointer; transition: 0.12s; background: #fff; }
-  .th-row:hover { border-color: var(--line-hover); }
-  .th-row.on { border-color: var(--blue); background: var(--blue-s); }
-  .th-row input[type="checkbox"] { width: auto; margin-top: 3px; flex-shrink: 0; }
-  .th-thumb { width: 46px; height: 46px; border-radius: 8px; flex-shrink: 0; overflow: hidden; background: var(--bg); border: 1px solid var(--line); display: flex; align-items: center; justify-content: center; font-size: 16px; color: var(--ink-3); }
-  .th-thumb img, .th-thumb video { width: 100%; height: 100%; object-fit: cover; }
-  .th-main { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-  .th-line1 { display: flex; gap: 5px; align-items: center; min-width: 0; }
-  .th-title { font-size: 12.5px; font-weight: 700; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
-  .th-prompt { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  .th-prog { color: var(--blue); }
-  .th-detail-card { padding: 16px; display: flex; flex-direction: column; gap: 12px; min-height: 320px; }
-  .th-kv { width: 100%; border-collapse: collapse; font-size: 12px; }
-  .th-kv td { border: 1px solid var(--line); padding: 5px 8px; vertical-align: top; word-break: break-all; }
-  .th-kv td:first-child { width: 160px; color: var(--ink-2); font-weight: 600; background: var(--soft); }
-  .th-err { background: var(--red-s); border: 1px solid var(--red-l); color: var(--red); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }
-  .th-promptbox { background: var(--amber-s); border: 1px solid var(--amber-l); border-radius: 10px; padding: 10px 12px; font-size: 12.5px; white-space: pre-wrap; word-break: break-all; }
-  .th-actions { display: flex; gap: 7px; flex-wrap: wrap; }
-  .b-gray { background: var(--bg); color: var(--ink-3); border: 1px solid var(--line-hover); }
-  .th-cap { font-size: 11px; font-weight: 700; color: var(--ink-2); margin-bottom: 4px; }
-  .th-media { display: inline-flex; width: 48px; height: 48px; border-radius: 8px; overflow: hidden; border: 1px solid var(--line); background: var(--bg); cursor: zoom-in; vertical-align: middle; margin: 1px 0; flex-shrink: 0; }
-  .th-media img, .th-media video { width: 100%; height: 100%; object-fit: cover; }
-  .th-micon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; font-size: 17px; color: var(--ink-2); }
-  #thMediaPop { position: fixed; left: 0; top: 0; z-index: 300; display: none; background: #fff; border: 1px solid var(--line); border-radius: 12px; box-shadow: 0 18px 44px rgba(15, 23, 42, 0.22); padding: 10px; }
-  #thMediaPop.show { display: block; }
-  #thMediaPop img { max-width: 480px; max-height: 480px; display: block; border-radius: 8px; }
-  #thMediaPop video { max-width: 480px; max-height: 420px; display: block; border-radius: 8px; background: #000; }
-  #thMediaPop audio { width: 320px; display: block; }
-  .tmp-path { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 11px; color: var(--ink-2); }
-  .tmp-path > span { word-break: break-all; max-width: 460px; }
+  /* ================= BATCH CONTROLS & TWO-LIST TASK DRAWER ================= */
+  .batch-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 7px;
+    padding: 8px 10px; border-radius: 10px; background: #F8FAFC; border: 1px solid var(--line);
+    font-size: 12px;
+  }
+  .batch-bar label { display: inline-flex; align-items: center; gap: 5px; color: var(--ink-2); font-weight: 600; white-space: nowrap; }
+  .batch-bar select { width: auto; padding: 4px 8px; font-size: 12px; border-radius: 7px; }
+  .batch-bar input[type="text"] { flex: 1; min-width: 150px; padding: 4px 9px; font-size: 12px; border-radius: 7px; }
+  .cta-row { display: flex; gap: 8px; align-items: stretch; }
+  .cta-row .btn-primary { flex: 1; }
+  .btn-queue-add {
+    padding: 0 14px; border-radius: 11px; border: 1.5px solid var(--blue-l);
+    background: var(--blue-s); color: var(--blue); font-weight: 700; font-size: 13px;
+    cursor: pointer; white-space: nowrap; transition: 0.15s;
+  }
+  .btn-queue-add:hover { background: #DBEAFE; border-color: var(--blue); }
+  .q-badge {
+    display: inline-flex; align-items: center; justify-content: center;
+    min-width: 18px; height: 18px; padding: 0 5px; border-radius: 99px;
+    background: var(--blue); color: #fff; font-size: 10.5px; font-weight: 700; margin-left: 4px;
+  }
+  .q-badge.idle { background: #E2E8F0; color: var(--ink-2); }
+  .td-mask {
+    position: fixed; inset: 0; background: rgba(15,23,42,0.42); backdrop-filter: blur(3px);
+    display: none; justify-content: flex-end; z-index: 120;
+  }
+  .td-mask.open { display: flex; }
+  .td-drawer {
+    width: min(650px, 96vw); height: 100vh; background: #fff;
+    box-shadow: -12px 0 36px rgba(15,23,42,0.18); display: flex; flex-direction: column;
+  }
+  .td-head {
+    padding: 14px 18px; border-bottom: 1px solid var(--line);
+    display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+  }
+  .td-tabs { display: flex; gap: 4px; padding: 3px; border-radius: 10px; background: #EEF1F6; }
+  .td-tab {
+    border: none; background: transparent; color: var(--ink-2); padding: 6px 14px; border-radius: 8px;
+    font-size: 12.5px; font-weight: 700; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+  }
+  .td-tab.active { background: #fff; color: var(--blue); box-shadow: 0 1px 3px rgba(16,24,40,0.08); }
+  .td-body { flex: 1; overflow-y: auto; padding: 14px 18px; display: flex; flex-direction: column; gap: 10px; }
+  .td-bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+  .td-filters { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .td-filters select { width: auto; padding: 5px 8px; font-size: 12px; }
+  .td-filters input[type="text"] { flex: 1; min-width: 150px; padding: 5px 9px; font-size: 12px; }
+  .td-card {
+    border: 1px solid var(--line); border-radius: 11px; padding: 10px 12px; background: #fff;
+    display: flex; flex-direction: column; gap: 7px;
+  }
+  .td-card.active-run { border-color: var(--blue-l); background: #F8FAFF; }
+  .td-card-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+  .td-card-title { font-size: 13px; font-weight: 700; color: var(--ink); word-break: break-word; }
+  .td-meta-row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11.5px; color: var(--ink-2); }
+  .td-prompt { font-size: 12px; color: var(--ink-2); background: #F8FAFC; border-radius: 7px; padding: 6px 8px; word-break: break-word; }
+  .td-err { font-size: 12px; color: var(--red); background: var(--red-s); border: 1px solid var(--red-l); border-radius: 7px; padding: 6px 8px; word-break: break-word; }
+  .td-ops { display: flex; flex-wrap: wrap; gap: 5px; align-items: center; }
+  .td-pill {
+    display: inline-flex; align-items: center; padding: 1px 7px; border-radius: 99px;
+    font-size: 11px; font-weight: 700; white-space: nowrap;
+  }
+  .td-pill.done { background: var(--green-s); color: var(--green); }
+  .td-pill.failed { background: var(--red-s); color: var(--red); }
+  .td-pill.canceled { background: #F1F5F9; color: var(--ink-3); }
+  .td-pill.running { background: var(--blue-s); color: var(--blue); }
+  .td-pill.queued { background: var(--amber-s); color: var(--amber); }
+  .td-pill.mcp { background: #EDE9FE; color: #6D28D9; }
+  .td-kv { width: 100%; border-collapse: collapse; font-size: 11.5px; margin-top: 6px; }
+  .td-kv td { border: 1px solid var(--line); padding: 4px 7px; vertical-align: top; word-break: break-all; }
+  .td-kv td:first-child { width: 120px; background: #F8FAFC; color: var(--ink-2); font-weight: 600; }
+  .td-thumb-wrap { display: flex; gap: 10px; align-items: center; }
+  .td-thumb { width: 64px; height: 48px; border-radius: 7px; object-fit: cover; border: 1px solid var(--line); background: #0F172A; flex-shrink: 0; }
+
+  /* ================= LAN MCP SETTINGS PANEL ================= */
+  .mcp-box {
+    border: 1px solid var(--line); border-radius: 10px; padding: 10px 12px; background: #F8FAFC;
+    display: flex; flex-direction: column; gap: 8px;
+  }
+  .mcp-code {
+    background: #0F172A; color: #E2E8F0; border-radius: 8px; padding: 8px 10px;
+    font-size: 11px; line-height: 1.45; overflow-x: auto; white-space: pre; max-height: 150px;
+  }
 </style>
 <link rel="stylesheet" href="/static/i18n.css" />
 <script src="/static/i18n.js"></script>
@@ -703,7 +745,7 @@
 <header class="topbar">
   <div class="top-l">
     <div class="logo">T</div>
-    <span class="brand">Tela Studio <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')">v0.3.8</button></span>
+    <span class="brand">Tela Studio <button type="button" class="ver-tag mono" id="verTag" title="检查版本更新与最佳兼容 Tela 引擎" onclick="openModal('updateModal')">v0.3.9</button></span>
     <button type="button" class="upd-pill hidden" id="topUpdPill" title="查看新版本更新详情" onclick="openModal('updateModal')"></button>
     <button class="gpu-chip" onclick="openModal('modelsModal')">
       <span class="dot" id="topDot"></span>
@@ -715,7 +757,6 @@
     <button class="task-tab active" id="tab-swap" data-i18n-key="tab.swap" title="视频换人" onclick="setTask('swap')">视频换人</button>
     <button class="task-tab" id="tab-video" data-i18n-key="tab.video" title="视频生成" onclick="setTask('video')">视频生成</button>
     <button class="task-tab" id="tab-image" data-i18n-key="tab.image" title="超清生图" onclick="setTask('image')">超清生图</button>
-    <button class="task-tab" id="tab-history" data-i18n-key="tab.history" title="任务历史" onclick="setTask('history')">🧾 任务历史</button>
   </nav>
 
   <div class="top-r">
@@ -728,6 +769,7 @@
       <button class="mode-btn active" id="btn-beg" onclick="setMode('beginner', true)">新手模式</button>
       <button class="mode-btn" id="btn-pro" onclick="setMode('pro', true)">专业模式</button>
     </div>
+    <button type="button" class="btn" id="btnTaskDrawer" onclick="openTaskDrawer('queue')">任务队列<span class="q-badge idle mono" id="taskDrawerBadge" data-i18n-skip>0</span></button>
     <button class="btn" onclick="openModal('modelsModal')">模型管家</button>
     <button class="btn" onclick="openModal('settingsModal')">设置</button>
   </div>
@@ -740,7 +782,6 @@
       <div class="spinner" id="taskSpin"></div>
       <strong id="taskTitle" style="font-size:13px;white-space:nowrap;">任务运行中</strong>
       <span class="sub mono" id="taskProg" style="overflow:hidden;text-overflow:ellipsis;white-space:nowrap;"></span>
-      <span class="badge b-blue hidden" id="taskQueueLen"></span>
     </div>
     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
       <button type="button" class="btn btn-sm" id="btnCopyLog" onclick="copyTaskLogs()">复制日志</button>
@@ -868,10 +909,6 @@
             </select>
           </div>
         </div>
-        <div>
-          <div class="lbl">输出文件名</div>
-          <input type="text" id="bSwapOutName" placeholder="留空自动命名；支持子目录，如 trxh\我的视频" oninput="syncSwapField('outName', this.value)" />
-        </div>
         <div class="g2">
           <div>
             <div class="lbl">换人时长</div>
@@ -965,10 +1002,6 @@
               <option value="2.0">2.0 MP (官方最高)</option>
             </select>
           </div>
-        </div>
-        <div>
-          <div class="lbl">输出文件名</div>
-          <input type="text" id="bVidOutName" placeholder="留空自动命名；支持子目录，如 trxh\我的视频" oninput="syncVidField('outName', this.value)" />
         </div>
         <div class="g2">
           <div>
@@ -1072,10 +1105,6 @@
           </div>
         </div>
         <div>
-          <div class="lbl">输出文件名</div>
-          <input type="text" id="bImgOutName" placeholder="留空自动命名；支持子目录，如 trxh\我的视频" oninput="syncImgField('outName', this.value)" />
-        </div>
-        <div>
           <div class="lbl">风格 LoRA（可选）</div>
           <div style="display:flex;gap:8px;align-items:center;">
             <select id="bImgLora" onchange="syncImgField('lora', this.value)" style="flex:1;"></select>
@@ -1098,7 +1127,34 @@
       <button class="btn btn-sm hidden" id="bOomFix" onclick="autoFixOom()">一键防爆</button>
     </div>
 
-    <button class="btn-primary" id="bCta" onclick="submitGeneration()">开始人物替换</button>
+    <!-- Batch Count, Seed Strategy & Optional Output Filename (Beginner) -->
+    <div class="batch-bar">
+      <label>连跑次数
+        <select id="bBatchCount" class="mono" onchange="syncBatchField('count', this.value)">
+          <option value="1" selected>×1</option>
+          <option value="2">×2</option>
+          <option value="3">×3</option>
+          <option value="4">×4</option>
+          <option value="5">×5</option>
+          <option value="6">×6</option>
+          <option value="8">×8</option>
+          <option value="10">×10</option>
+        </select>
+      </label>
+      <label id="bBatchSeedWrap" class="hidden">种子策略
+        <select id="bBatchSeedMode" onchange="syncBatchField('seedMode', this.value)">
+          <option value="random">随机抽卡</option>
+          <option value="increment">递增种子</option>
+          <option value="same">固定同种子</option>
+        </select>
+      </label>
+      <input type="text" id="bOutName" placeholder="自定义文件名（可选，如 ep01/shot01）" oninput="syncBatchField('outName', this.value)" />
+    </div>
+
+    <div class="cta-row">
+      <button class="btn-primary" id="bCta" onclick="submitGeneration()">开始人物替换</button>
+      <button type="button" class="btn-queue-add" id="bQueueAdd" title="将当前参数加入批量队列，不打断正在运行的任务" onclick="submitGeneration(false, true)">+ 加入队列</button>
+    </div>
   </div>
 
   <div id="begStageHost"></div>
@@ -1324,10 +1380,6 @@
                 <option value="custom">自定义秒数 (如 2.5)...</option>
               </select>
             </div>
-          </div>
-          <div>
-            <div class="lbl">输出文件名</div>
-            <input type="text" id="pVidOutName" placeholder="留空自动命名；支持子目录，如 trxh\我的视频" oninput="syncVidField('outName', this.value)" />
           </div>
           <div class="g2 hidden" id="pVidCustomSecRow">
             <div>
@@ -1685,10 +1737,6 @@
               </select>
             </div>
           </div>
-          <div>
-            <div class="lbl">输出文件名</div>
-            <input type="text" id="pSwapOutName" placeholder="留空自动命名；支持子目录，如 trxh\我的视频" oninput="syncSwapField('outName', this.value)" />
-          </div>
           <div class="g3">
             <div><div class="lbl">试片起始秒</div><input type="number" class="mono" id="pSwapStart" value="4.0" step="0.5" min="0" oninput="syncSwapField('start', this.value)" /></div>
             <div>
@@ -1887,10 +1935,6 @@
               <input type="number" class="mono" id="piSteps" value="0" min="0" max="50" oninput="updateCli()" />
             </div>
           </div>
-          <div>
-            <div class="lbl">输出文件名</div>
-            <input type="text" id="piOutName" placeholder="留空自动命名；支持子目录，如 trxh\我的视频" oninput="syncImgField('outName', this.value)" />
-          </div>
           <div class="g3">
             <div><div class="lbl">CFG (1.0=关)</div><input type="number" class="mono" id="piCfg" value="1.0" step="0.5" min="1.0" max="7.0" oninput="updateCli()" /></div>
             <div><div class="lbl">随机种子 (-1随机)</div><input type="number" class="mono" id="piSeed" value="-1" oninput="updateCli()" /></div>
@@ -1915,56 +1959,37 @@
         <summary>查看最终 Tela CLI 命令（后端实时编译，所见即所得）</summary>
         <div class="mono" id="pCliOut" style="font-size:11px;color:var(--ink-2);margin-top:7px;word-break:break-all;line-height:1.5;"></div>
       </details>
-      <button class="btn-primary" id="pCta" onclick="submitGeneration()">开始人物替换</button>
+      <div class="batch-bar">
+        <label>连跑次数
+          <select id="pBatchCount" class="mono" onchange="syncBatchField('count', this.value)">
+            <option value="1" selected>×1</option>
+            <option value="2">×2</option>
+            <option value="3">×3</option>
+            <option value="4">×4</option>
+            <option value="5">×5</option>
+            <option value="6">×6</option>
+            <option value="8">×8</option>
+            <option value="10">×10</option>
+          </select>
+        </label>
+        <label id="pBatchSeedWrap" class="hidden">种子策略
+          <select id="pBatchSeedMode" onchange="syncBatchField('seedMode', this.value)">
+            <option value="random">随机抽卡</option>
+            <option value="increment">递增种子</option>
+            <option value="same">固定同种子</option>
+          </select>
+        </label>
+        <input type="text" id="pOutName" placeholder="自定义文件名（可选，如 ep01/shot01）" oninput="syncBatchField('outName', this.value)" />
+      </div>
+      <div class="cta-row">
+        <button class="btn-primary" id="pCta" onclick="submitGeneration()">开始人物替换</button>
+        <button type="button" class="btn-queue-add" id="pQueueAdd" title="将当前参数加入批量队列，不打断正在运行的任务" onclick="submitGeneration(false, true)">+ 加入队列</button>
+      </div>
     </div>
   </div>
 
   <div id="proStageHost"></div>
   </div>
-</main>
-
-<!-- ========================================================================= -->
-<!-- WORKSPACE C: TASK HISTORY & QUEUE                                           -->
-<!-- ========================================================================= -->
-<main class="h-layout hidden" id="historyView">
-  <div class="card th-list-card">
-    <div class="step-hd" style="margin-bottom:0;">
-      <div class="step-t"><span class="step-n mono">☰</span>任务队列与历史</div>
-      <span class="sub" id="thTotal"></span>
-    </div>
-    <div class="th-toolbar">
-      <input type="text" id="thSearch" placeholder="搜索标题 / 提示词 / 文件名" oninput="thDebounceLoad()" />
-      <select id="thKind" onchange="loadTasks()">
-        <option value="">全部类型</option>
-        <option value="swap">视频换人</option>
-        <option value="video">视频生成</option>
-        <option value="image">超清生图</option>
-      </select>
-      <select id="thStatus" onchange="loadTasks()">
-        <option value="">全部状态</option>
-        <option value="pending">等待</option>
-        <option value="running">执行中</option>
-        <option value="success">成功</option>
-        <option value="failed">失败</option>
-        <option value="cancelled">取消</option>
-      </select>
-      <button class="btn btn-sm" onclick="loadTasks()" title="刷新">↻ 刷新</button>
-      <button class="btn btn-sm btn-red" onclick="clearHistory()" title="清空历史">🗑 清空历史</button>
-    </div>
-    <div class="th-badges" id="thBadges"></div>
-    <div class="th-selall">
-      <label><input type="checkbox" id="thAllCancel" onchange="thToggleAll('cancel', this.checked)" /> 全选可取消</label>
-      <label><input type="checkbox" id="thAllDelete" onchange="thToggleAll('delete', this.checked)" /> 全选可删除</label>
-    </div>
-    <div class="th-batch hidden" id="thBatchBar">
-      <span id="thBatchCount"></span>
-      <button class="btn btn-sm btn-red" onclick="thBatchCancel()">批量取消</button>
-      <button class="btn btn-sm btn-red" onclick="thBatchDelete()">批量删除</button>
-      <button class="btn btn-sm" onclick="thClearSelection()">取消选择</button>
-    </div>
-    <div class="th-rows" id="thRows"></div>
-  </div>
-  <div class="card th-detail-card" id="thDetail"></div>
 </main>
 
 <!-- ================= SHARED RIGHT STAGE TEMPLATE ================= -->
@@ -1982,6 +2007,7 @@
             <button class="seg-item active" id="swm-side" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('side')">并排锁帧</button>
             <button class="seg-item" id="swm-curt" style="padding:3px 9px;font-size:12px;" onclick="setSwapStage('curtain')">拖拽卷帘</button>
           </div>
+          <button class="btn btn-sm hidden" id="stSwapLastFrame" onclick="extractLastFrameToVideo()">尾帧 → 续拍首帧</button>
           <button class="btn btn-sm hidden" id="stSwapReuse" onclick="reuseActiveStageMeta()">复用参数</button>
           <a class="btn btn-sm btn-blue hidden" id="stSwapDl" download>下载</a>
         </div>
@@ -2021,7 +2047,8 @@
           <strong style="font-size:14.5px;">视频成片舞台</strong>
           <span class="sub mono" id="stVidMeta" style="margin-left:8px;"></span>
         </div>
-        <div style="display:flex;gap:6px;">
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button class="btn btn-sm hidden" id="stVidLastFrame" onclick="extractLastFrameToVideo()">尾帧 → 续拍首帧</button>
           <button class="btn btn-sm hidden" id="stVidReuse" onclick="reuseActiveStageMeta()">复用参数</button>
           <a class="btn btn-sm btn-blue hidden" id="stVidDl" download>下载视频</a>
         </div>
@@ -2345,10 +2372,105 @@
           <button type="button" class="btn btn-sm btn-blue" onclick="closeModal('settingsModal');openModal('updateModal');checkStudioUpdate(true)">检查更新与兼容</button>
         </div>
       </div>
+      <div style="border-top:1px solid var(--line);padding-top:12px;display:flex;flex-direction:column;gap:9px;">
+        <div style="display:flex;align-items:center;justify-content:space-between;gap:8px;">
+          <div class="lbl" style="margin:0;"><span>局域网 MCP 算力服务（仅远程调控渲染）</span></div>
+          <span class="td-pill canceled" id="cfgMcpBadge">已停止</span>
+        </div>
+        <div class="sw-row">
+          <span>启用独立端口 MCP 算力服务（默认关闭；WebUI 始终仅限本机 127.0.0.1）</span>
+          <label class="sw"><input type="checkbox" id="cfgMcpEnabled" onchange="applyMcpLanConfig()" /><span class="sw-bg"></span></label>
+        </div>
+        <div class="mcp-box">
+          <div style="display:flex;gap:7px;align-items:center;flex-wrap:wrap;">
+            <label style="font-size:12px;color:var(--ink-2);font-weight:600;">MCP 端口</label>
+            <input type="number" id="cfgMcpPort" class="mono" value="17890" min="1024" max="65535" style="width:96px;" />
+            <button type="button" class="btn btn-sm" onclick="applyMcpLanConfig()">应用端口</button>
+            <button type="button" class="btn btn-sm" onclick="configureMcpFirewall(true)">放行防火墙</button>
+            <button type="button" class="btn btn-sm" onclick="configureMcpFirewall(false)">移除规则</button>
+          </div>
+          <div class="sub" id="cfgMcpUrls" data-i18n-skip></div>
+          <div style="display:flex;gap:6px;align-items:center;">
+            <input type="password" id="cfgMcpToken" class="mono" readonly placeholder="开启后自动生成高强度随机密钥" style="flex:1;font-size:11.5px;" />
+            <button type="button" class="btn btn-sm" id="btnMcpToggleTok" onclick="toggleMcpTokenVisibility()">显示</button>
+            <button type="button" class="btn btn-sm" onclick="copyMcpToken()">复制密钥</button>
+            <button type="button" class="btn btn-sm" onclick="rotateMcpToken()">重置密钥</button>
+          </div>
+          <div>
+            <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:4px;">
+              <span class="sub">MCP 客户端接入配置（支持 Antigravity / Cursor / Claude 等）</span>
+              <button type="button" class="btn btn-sm btn-blue" onclick="copyMcpClientJson()">复制配置 JSON</button>
+            </div>
+            <pre class="mcp-code mono" id="cfgMcpJson" data-i18n-skip></pre>
+          </div>
+          <div class="sub" style="line-height:1.45;">安全隔离：仅开放受控生图/生视频/换人/队列/尾帧与产物下载（禁止读取设置、API 密钥、更新、附加参数与任意本机路径）；明文 HTTP 仅建议在可信私有局域网或 Tailscale/WireGuard 内使用。</div>
+        </div>
+      </div>
     </div>
     <div class="modal-f">
       <span class="sub">配置保存在 studio_config.json</span>
       <button class="btn" style="background:var(--blue);color:#fff;border:none;padding:8px 18px;" onclick="saveSettings()">保存设置</button>
+    </div>
+  </div>
+</div>
+
+<!-- ========================================================================= -->
+<!-- DRAWER: TWO-LIST TASK CENTER (BATCH QUEUE + PERSISTED HISTORY)            -->
+<!-- ========================================================================= -->
+<div class="td-mask" id="taskDrawerModal" onclick="if(event.target===this)closeTaskDrawer()">
+  <div class="td-drawer">
+    <div class="td-head">
+      <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap;">
+        <strong style="font-size:15px;">任务中心</strong>
+        <div class="td-tabs">
+          <button type="button" class="td-tab active" id="tdTabQueue" onclick="switchTaskDrawerTab('queue')">批量任务<span class="q-badge idle mono" id="tdCntQueue" data-i18n-skip>0</span></button>
+          <button type="button" class="td-tab" id="tdTabHistory" onclick="switchTaskDrawerTab('history')">历史任务<span class="q-badge idle mono" id="tdCntHistory" data-i18n-skip>0</span></button>
+        </div>
+      </div>
+      <button type="button" class="btn btn-sm" onclick="closeTaskDrawer()" data-i18n-key="action.close">关闭</button>
+    </div>
+
+    <!-- Pane 1: Batch Queue (Running + Pending) -->
+    <div class="td-body" id="tdPaneQueue">
+      <div class="td-bar">
+        <span class="sub" id="tdQueueSummary">队列空闲</span>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="btnQueuePause" onclick="toggleQueuePause()">暂停后续排队</button>
+          <button type="button" class="btn btn-sm" onclick="clearPendingQueue()">清空待跑</button>
+          <button type="button" class="btn btn-sm" onclick="refreshQueueAndHistory()">刷新</button>
+        </div>
+      </div>
+      <div id="tdQueueList" style="display:flex;flex-direction:column;gap:8px;"></div>
+    </div>
+
+    <!-- Pane 2: Persisted Task History -->
+    <div class="td-body hidden" id="tdPaneHistory">
+      <div class="td-filters">
+        <select id="thKindFilter" onchange="loadHistoryList()">
+          <option value="">全部类型</option>
+          <option value="swap">视频换人</option>
+          <option value="video">视频生成</option>
+          <option value="image">超清生图</option>
+        </select>
+        <select id="thStatusFilter" onchange="loadHistoryList()">
+          <option value="">全部状态</option>
+          <option value="done">成功</option>
+          <option value="failed">失败</option>
+          <option value="canceled">已取消</option>
+        </select>
+        <input type="text" id="thSearchInput" placeholder="搜索标题、提示词或文件名..." oninput="debouncedLoadHistory()" />
+      </div>
+      <div class="td-bar">
+        <label style="font-size:12px;color:var(--ink-2);display:inline-flex;align-items:center;gap:5px;cursor:pointer;">
+          <input type="checkbox" id="thSelAll" onchange="toggleHistorySelectAll(this.checked)" /> 全选当前列表
+        </label>
+        <div style="display:flex;gap:6px;flex-wrap:wrap;">
+          <button type="button" class="btn btn-sm" id="btnHistDelSel" onclick="deleteSelectedHistory()">批量删除</button>
+          <button type="button" class="btn btn-sm btn-red" onclick="clearAllHistory()">清空历史</button>
+          <button type="button" class="btn btn-sm" onclick="loadHistoryList()">刷新</button>
+        </div>
+      </div>
+      <div id="tdHistoryList" style="display:flex;flex-direction:column;gap:8px;"></div>
     </div>
   </div>
 </div>
@@ -2372,7 +2494,7 @@
           <button type="button" class="btn btn-sm" id="btnCheckUpdate" onclick="checkStudioUpdate(true)">立即检查</button>
         </div>
         <div class="upd-ver-row">
-          <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.3.8</code></span>
+          <span>当前版本 <code class="mono" id="updCurVer" data-i18n-skip>v0.3.9</code></span>
           <span>最新版本 <code class="mono" id="updLatVer" data-i18n-skip>--</code></span>
           <span class="sub mono" id="updCheckTime"></span>
         </div>
@@ -2437,25 +2559,7 @@
 
 <!-- Hidden File Input -->
 <input type="file" id="globalFileInput" class="hidden" onchange="onFileInputChange(event)" />
-<div class="mask" id="thRetryModal" onclick="if(event.target===this)closeModal('thRetryModal')">
-  <div class="modal" style="max-width:470px;">
-    <div class="modal-h">
-      <div>
-        <div style="font-size:15px;font-weight:700;">修改并重跑</div>
-        <div class="sub" id="thRetryHint">选择重跑方式</div>
-      </div>
-      <button class="btn btn-sm" onclick="closeModal('thRetryModal')" data-i18n-key="action.close">关闭</button>
-    </div>
-    <div class="modal-f">
-      <button class="btn" onclick="closeModal('thRetryModal')">取消</button>
-      <button class="btn btn-blue" onclick="thRetryDirect()">直接重跑</button>
-      <button class="btn btn-primary" style="width:auto;" onclick="thRetryPrefill()">填入工作台修改</button>
-    </div>
-  </div>
-</div>
-
 <div class="toast" id="toast"></div>
-<div id="thMediaPop"></div>
 
 <!-- @ Reference Autocomplete Popover -->
 <div class="ref-pop" id="refPop"></div>
@@ -2513,16 +2617,6 @@ let filePickTarget = '';
 let sseSource = null;
 let taskPollTimer = null;
 let taskLogText = '';
-let taskQueueLen = 0;
-let thRows = [];
-let thSel = new Set();
-let thCurId = '';
-let thRetryId = '';
-let thTimer = null;
-let thLoadTimer = null;
-let thFull = null;
-let thParamsOpen = false;
-let thPromptOpen = false;
 
 const state = {
   swap: {
@@ -2533,7 +2627,8 @@ const state = {
     pins: '', keyframeUntil: 0.9,
     target: '', roleDesc: '', charType: 'realistic', isTurnaround: false,
     aspect: 'auto', mp: '0.98', durMode: 'preview_5s', startSec: 4.0,
-    lora: 'auto', loraStr: 1.0, customPrompt: '', outName: ''
+    lora: 'auto', loraStr: 1.0, customPrompt: '',
+    outName: '', batchCount: 1, batchSeedMode: 'random'
   },
   video: {
     submode: 'standard',
@@ -2544,13 +2639,23 @@ const state = {
     audioPath: '', audioName: '',
     prompt: '', aspect: '16:9', mp: '0.98', seconds: 5,
     audioMode: 'generate', lora: 'auto', loraStr: 1.0,
-    proCustomized: false, outName: ''
+    proCustomized: false,
+    outName: '', batchCount: 1, batchSeedMode: 'random'
   },
   image: {
     refs: [], // {path, url, name}
-    prompt: '', aspect: '9:16', mp: '4mp', lora: 'none', loraStr: 0.8, outName: ''
+    prompt: '', aspect: '9:16', mp: '4mp', lora: 'none', loraStr: 0.8,
+    outName: '', batchCount: 1, batchSeedMode: 'random'
   }
 };
+
+let queueSnap = { paused: false, active: null, pending: [], pending_count: 0, total_queued: 0, history_count: 0, system_busy: false, system_title: '' };
+let historyItems = [];
+let historySelected = new Set();
+let historySearchTimer = null;
+let taskDrawerTab = 'queue';
+let mcpStatus = null;
+let pendingQueueMode = false;
 
 function esc(s) {
   return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -2608,7 +2713,7 @@ async function apiJson(url, opts = {}) {
 async function loadStatus() {
   try {
     appStatus = await apiJson('/api/status');
-    document.getElementById('verTag').textContent = 'v' + (appStatus.version || '0.3.8');
+    document.getElementById('verTag').textContent = 'v' + (appStatus.version || '0.3.9');
     const savedUiMode = appStatus.config?.user_ui_mode;
     if (savedUiMode && !window._booted) mode = savedUiMode === 'pro' ? 'pro' : 'beginner';
     if (!window._booted) {
@@ -2621,6 +2726,11 @@ async function loadStatus() {
     setMode(mode, false);
     setTask(task);
     refreshOom();
+    if (appStatus.queue) applyQueueSnapshot(appStatus.queue);
+    if (appStatus.mcp) {
+      mcpStatus = appStatus.mcp;
+      if (document.getElementById('settingsModal')?.classList.contains('open')) renderMcpSettings();
+    }
     if (appStatus.task?.running) {
       showRunningTask(appStatus.task);
       if (!sseSource) startTaskWatch(true);
@@ -3239,15 +3349,10 @@ document.addEventListener('click', (e) => {
 
 function setMode(m, persist = false) {
   mode = m;
-  const inHistory = !document.getElementById('historyView').classList.contains('hidden');
   document.getElementById('btn-beg').classList.toggle('active', m === 'beginner');
   document.getElementById('btn-pro').classList.toggle('active', m === 'pro');
-  document.getElementById('beginnerView').classList.toggle('hidden', m !== 'beginner' || inHistory);
-  document.getElementById('proView').classList.toggle('hidden', m !== 'pro' || inHistory);
-  if (inHistory) {
-    if (persist) apiJson('/api/settings', { method: 'POST', body: JSON.stringify({ user_ui_mode: m }) }).catch(() => {});
-    return;
-  }
+  document.getElementById('beginnerView').classList.toggle('hidden', m !== 'beginner');
+  document.getElementById('proView').classList.toggle('hidden', m !== 'pro');
   mountStage();
   if (m === 'pro') { renderProRail(); renderRecipePills(); drawSig(); resetSteps(task); }
   syncBeginnerRecipeSelect();
@@ -3263,24 +3368,7 @@ function getSwapCtaLabel() {
 }
 
 function setTask(t) {
-  if (t === 'history') {
-    document.getElementById('tab-history').classList.add('active');
-    ['swap', 'video', 'image'].forEach(k => document.getElementById('tab-' + k).classList.remove('active'));
-    document.getElementById('beginnerView').classList.add('hidden');
-    document.getElementById('proView').classList.add('hidden');
-    document.getElementById('historyView').classList.remove('hidden');
-    clearInterval(thTimer);
-    thTimer = setInterval(loadTasks, 2500);
-    loadTasks();
-    return;
-  }
   task = t;
-  document.getElementById('tab-history').classList.remove('active');
-  document.getElementById('historyView').classList.add('hidden');
-  document.getElementById('beginnerView').classList.toggle('hidden', mode !== 'beginner');
-  document.getElementById('proView').classList.toggle('hidden', mode !== 'pro');
-  clearInterval(thTimer);
-  thTimer = null;
   ['swap', 'video', 'image'].forEach(k => {
     document.getElementById('tab-' + k).classList.toggle('active', k === t);
     document.getElementById('b-' + k).classList.toggle('hidden', k !== t);
@@ -3291,8 +3379,30 @@ function setTask(t) {
   document.getElementById('pCta').textContent = ctas[t];
   mountStage();
   if (mode === 'pro') { renderProRail(); resetSteps(t); }
+  syncBatchUiFromState();
   updateBeginnerSyncBanner();
   schedulePreview(true);
+}
+
+function syncBatchField(field, val) {
+  const cur = state[task];
+  if (!cur) return;
+  if (field === 'count') cur.batchCount = Math.max(1, Math.min(10, Number(val) || 1));
+  else if (field === 'seedMode') cur.batchSeedMode = ['random', 'increment', 'same'].includes(val) ? val : 'random';
+  else if (field === 'outName') cur.outName = String(val || '');
+  syncBatchUiFromState();
+}
+
+function syncBatchUiFromState() {
+  const cur = state[task];
+  if (!cur) return;
+  const cnt = Math.max(1, Math.min(10, Number(cur.batchCount) || 1));
+  const sm = cur.batchSeedMode || 'random';
+  const out = cur.outName || '';
+  ['bBatchCount', 'pBatchCount'].forEach(id => { const el = document.getElementById(id); if (el) el.value = String(cnt); });
+  ['bBatchSeedMode', 'pBatchSeedMode'].forEach(id => { const el = document.getElementById(id); if (el) el.value = sm; });
+  ['bBatchSeedWrap', 'pBatchSeedWrap'].forEach(id => { const el = document.getElementById(id); if (el) el.classList.toggle('hidden', cnt <= 1); });
+  ['bOutName', 'pOutName'].forEach(id => { const el = document.getElementById(id); if (el && el.value !== out) el.value = out; });
 }
 
 function setSwapEngine(eng, opts = {}) {
@@ -3433,7 +3543,6 @@ function syncSwapField(field, val) {
     document.getElementById('bSwapLoraStr').classList.toggle('hidden', val === 'none');
   }
   if (field === 'loraStr') { state.swap.loraStr = numOr(val, 1.0); document.getElementById('bSwapLoraStr').value = val; document.getElementById('psLoraStr').value = val; }
-  if (field === 'outName') { state.swap.outName = String(val ?? ''); document.getElementById('bSwapOutName').value = val; document.getElementById('pSwapOutName').value = val; }
 
   const aspShow = state.swap.aspect === 'auto' ? (state.swap.vidMeta?.suggested_aspect || '9:16') : state.swap.aspect;
   const px = getVideoSize(aspShow, state.swap.mp);
@@ -3986,7 +4095,6 @@ function syncVidField(field, val, opts = {}) {
     if (!opts.skipAlign) alignSamplingForLora(val, !!opts.silent);
   }
   if (field === 'loraStr') { state.video.loraStr = numOr(val, 1.0); document.getElementById('bVidLoraStr').value = val; document.getElementById('pvLoraStr').value = val; }
-  if (field === 'outName') { state.video.outName = String(val ?? ''); document.getElementById('bVidOutName').value = val; document.getElementById('pVidOutName').value = val; }
 
   const sz = getVideoSize(state.video.aspect, state.video.mp);
   const f = secToFrames(state.video.seconds);
@@ -4010,7 +4118,6 @@ function syncImgField(field, val) {
     document.getElementById('bImgLoraStr').classList.toggle('hidden', val === 'none');
   }
   if (field === 'loraStr') { state.image.loraStr = numOr(val, 0.8); document.getElementById('bImgLoraStr').value = val; document.getElementById('piLoraStr').value = val; }
-  if (field === 'outName') { state.image.outName = String(val ?? ''); document.getElementById('bImgOutName').value = val; document.getElementById('piOutName').value = val; }
 
   const sz = getImageSize(state.image.aspect, state.image.mp);
   document.getElementById('bImgSizePill').textContent = sz;
@@ -4365,6 +4472,8 @@ document.addEventListener('keydown', e => {
   if (e.key !== 'Escape') return;
   const lb = document.getElementById('imgLightbox');
   if (lb?.classList.contains('show')) { closePreview(); return; }
+  const td = document.getElementById('taskDrawerModal');
+  if (td?.classList.contains('open')) { closeTaskDrawer(); return; }
   const openMasks = [...document.querySelectorAll('.mask.open')];
   if (openMasks.length) closeModal(openMasks[openMasks.length - 1].id);
 });
@@ -4917,8 +5026,10 @@ function buildTaskPayload(forSubmit = false) {
       pix_fmt: isPro ? document.getElementById('psPixFmt').value : 'yuv420p',
       cuda_graph: isPro ? document.getElementById('psCudaGraph').value : 'auto',
       seed: isPro ? numOr(document.getElementById('psSeed').value, 1489) : 1489,
+      out_name: state.swap.outName || '',
+      batch_count: Number(state.swap.batchCount) || 1,
+      batch_seed_mode: state.swap.batchSeedMode || 'random',
       extra_args: isPro ? document.getElementById('psExtra').value : '',
-      out_name: (state.swap.outName || '').trim(),
       expert_override: isPro && expertOverride
     };
     if (!forSubmit) body.clip_duration = clipDur;
@@ -4978,8 +5089,10 @@ function buildTaskPayload(forSubmit = false) {
       window_rope: isPro ? document.getElementById('pvWinRope').value : 'local',
       audio_mode: state.video.audioMode,
       seed: isPro ? numOr(document.getElementById('pvSeed').value, -1) : -1,
+      out_name: state.video.outName || '',
+      batch_count: Number(state.video.batchCount) || 1,
+      batch_seed_mode: state.video.batchSeedMode || 'random',
       extra_args: isPro ? document.getElementById('pvExtra').value : '',
-      out_name: (state.video.outName || '').trim(),
       expert_override: isPro && expertOverride
     };
   }
@@ -4996,8 +5109,10 @@ function buildTaskPayload(forSubmit = false) {
     steps: isPro ? (Number(document.getElementById('piSteps').value) || 0) : 0,
     cfg: isPro ? (Number(document.getElementById('piCfg').value) || 1.0) : 1.0,
     seed: isPro ? numOr(document.getElementById('piSeed').value, -1) : -1,
+    out_name: state.image.outName || '',
+    batch_count: Number(state.image.batchCount) || 1,
+    batch_seed_mode: state.image.batchSeedMode || 'random',
     extra_args: isPro ? document.getElementById('piExtra').value : '',
-    out_name: (state.image.outName || '').trim(),
     expert_override: isPro && expertOverride
   };
 }
@@ -5231,10 +5346,11 @@ async function preflightFixAll() {
 
 function confirmPreflightRun() {
   closeModal('preflightModal');
-  submitGeneration(true);
+  submitGeneration(true, pendingQueueMode);
 }
 
-async function submitGeneration(skipWarningConfirm = false) {
+async function submitGeneration(skipWarningConfirm = false, queueMode = false) {
+  pendingQueueMode = !!queueMode;
   try {
     if (task === 'swap') {
       if (!state.swap.rolePath || !state.swap.vidPath) {
@@ -5267,7 +5383,8 @@ async function submitGeneration(skipWarningConfirm = false) {
       return;
     }
 
-    let res = null;
+    const wasBusy = !!(queueSnap?.active || appStatus?.task?.running);
+    let res;
     if (task === 'swap') {
       res = await apiJson('/api/generate/swap', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
     } else if (task === 'video') {
@@ -5275,9 +5392,13 @@ async function submitGeneration(skipWarningConfirm = false) {
     } else {
       res = await apiJson('/api/generate/image', { method: 'POST', body: JSON.stringify(buildTaskPayload(true)) });
     }
-    toast(res && res.status === 'pending' ? '已加入队列' : '任务已启动');
+    if (res?.queue) applyQueueSnapshot(res.queue);
     loadPromptBank();
-    startTaskWatch();
+    if (!sseSource || !wasBusy) startTaskWatch(wasBusy);
+    const added = Number(res?.queued || 1);
+    if (added > 1 || queueMode || wasBusy) {
+      toast(`已加入批量队列（新增 ${added} 项，队列共 ${res?.queue?.total_queued || added} 项）`);
+    }
   } catch (err) {
     toast(err.message);
   }
@@ -5416,6 +5537,17 @@ function startTaskWatch(resume = false) {
   sseSource.onmessage = (ev) => {
     try {
       const msg = JSON.parse(ev.data);
+      if (msg.queue_updated && msg.queue) {
+        applyQueueSnapshot(msg.queue);
+      }
+      if (msg.queue_event === 'start') {
+        taskLogText = '';
+        const tb = document.getElementById('termBox');
+        if (tb) tb.textContent = '';
+        renderTelaHud([]);
+        renderTelaHudStatus('');
+        showRunningTask({ title: msg.title || '任务执行中', progress_text: '正在启动...' });
+      }
       if (msg.clear_hud) { renderTelaHud([]); renderTelaHudStatus(''); }
       if (msg.hud_lines) { renderTelaHud(msg.hud_lines); }
       if (Object.prototype.hasOwnProperty.call(msg, 'hud_status')) { renderTelaHudStatus(msg.hud_status); }
@@ -5433,16 +5565,20 @@ function startTaskWatch(resume = false) {
   taskPollTimer = setInterval(async () => {
     try {
       const st = await apiJson('/api/task');
-      taskQueueLen = (st.queue || []).length;
-      const qEl = document.getElementById('taskQueueLen');
-      qEl.classList.toggle('hidden', !taskQueueLen);
-      qEl.textContent = `队列还剩 ${taskQueueLen} 条`;
-      const act = st.active || {};
-      document.getElementById('taskTitle').textContent = act.title || st.title || '任务执行中';
-      document.getElementById('taskProg').textContent = I18n.taskText(act.progress_text || st.progress_text) || '';
-      const inHist = !document.getElementById('historyView').classList.contains('hidden');
-      if (inHist) loadTasks();
-      if (!st.running && !taskQueueLen) {
+      if (st.queue) applyQueueSnapshot(st.queue);
+      document.getElementById('taskTitle').textContent = st.title || '任务执行中';
+      document.getElementById('taskProg').textContent = I18n.taskText(st.progress_text) || '';
+      if (!st.running) {
+        const moreQueued = !!(st.queue && st.queue.pending_count > 0 && !st.queue.paused);
+        if (st.last_result && ['swap', 'video', 'image'].includes(st.last_result.kind)) {
+          await loadGallery();
+          const found = galleryItems.find(x => (x.rel || x.name) === (st.last_result.rel || st.last_result.name)) || st.last_result;
+          selectGalleryItem(found);
+        }
+        if (document.getElementById('taskDrawerModal')?.classList.contains('open')) {
+          loadHistoryList();
+        }
+        if (moreQueued) return;
         clearInterval(taskPollTimer);
         if (sseSource) { sseSource.close(); sseSource = null; }
         document.getElementById('taskSpin').classList.add('hidden');
@@ -5460,25 +5596,18 @@ function startTaskWatch(resume = false) {
           document.getElementById('taskTitle').textContent = '✅ 任务完成：' + st.title;
           document.getElementById('taskProg').textContent = st.elapsed_text ? `总耗时 ${st.elapsed_text}` : '';
           toast(st.elapsed_text ? `任务已完成 · 总耗时 ${st.elapsed_text}` : '任务已完成');
-          if (st.last_result && ['swap', 'video', 'image'].includes(st.last_result.kind)) {
-            await loadGallery();
-            if (!inHist) {
-              const found = galleryItems.find(x => x.name === st.last_result.name) || st.last_result;
-              selectGalleryItem(found);
-            }
-          } else if (st.last_result && st.last_result.kind === 'update') {
+          if (st.last_result && st.last_result.kind === 'update') {
             if (st.last_result.ready_to_restart) {
               await triggerUpdateRestart(st.last_result);
             } else {
               await loadStatus();
               if (document.getElementById('updateModal')?.classList.contains('open')) renderUpdateModal();
             }
-          } else if (!inHist) {
+          } else if (!(st.last_result && ['swap', 'video', 'image'].includes(st.last_result.kind))) {
             await loadStatus();
             if (document.getElementById('modelsModal').classList.contains('open')) renderModelManager();
           }
         }
-        if (inHist) loadTasks();
       }
     } catch {}
   }, 800);
@@ -5570,6 +5699,7 @@ function renderActiveStage() {
     document.getElementById('stSwapEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stSwapMedia')?.classList.toggle('hidden', !has);
     document.getElementById('stSwapDl')?.classList.toggle('hidden', !has);
+    document.getElementById('stSwapLastFrame')?.classList.toggle('hidden', !has);
     document.getElementById('stSwapReuse')?.classList.toggle('hidden', !(has && it.meta?.params));
     if (has) {
       document.getElementById('stSwapMeta').textContent = `${it.meta?.size || ''} · ${it.time_str || ''}`;
@@ -5584,6 +5714,7 @@ function renderActiveStage() {
     document.getElementById('stVidEmpty')?.classList.toggle('hidden', has);
     document.getElementById('stVidMedia')?.classList.toggle('hidden', !has);
     document.getElementById('stVidDl')?.classList.toggle('hidden', !has);
+    document.getElementById('stVidLastFrame')?.classList.toggle('hidden', !has);
     document.getElementById('stVidReuse')?.classList.toggle('hidden', !(has && it.meta?.params));
     if (has) {
       document.getElementById('stVidMeta').textContent = `${it.meta?.size || ''} · ${it.meta?.seconds ? it.meta.seconds + 's' : ''} · ${it.size_mb || ''}MB`;
@@ -5604,8 +5735,8 @@ function renderActiveStage() {
   }
 }
 
-function selectGalleryByName(name) {
-  const g = (galleryItems || []).find(x => x.name === name);
+function selectGalleryByName(rel) {
+  const g = (galleryItems || []).find(x => (x.rel || x.name) === rel || x.name === rel);
   if (g) selectGalleryItem(g);
 }
 
@@ -5626,26 +5757,63 @@ function renderGallery() {
     return;
   }
   const tagMap = { swap: '换人', video: '视频', image: '图片' };
-  row.innerHTML = list.slice(0, 12).map(g => `
-    <div class="gal-card ${activeStageItem?.name === g.name ? 'active' : ''}" data-name="${esc(g.name)}" onclick="selectGalleryByName(this.dataset.name)">
+  row.innerHTML = list.slice(0, 12).map(g => {
+    const key = g.rel || g.name;
+    const isAct = activeStageItem && ((activeStageItem.rel || activeStageItem.name) === key);
+    return `
+    <div class="gal-card ${isAct ? 'active' : ''}" data-rel="${esc(key)}" onclick="selectGalleryByName(this.dataset.rel)">
       <div class="gal-th">
         ${g.kind === 'image' ? `<img src="${esc(g.url)}" loading="lazy" />` : `<video src="${esc(g.url)}" muted preload="metadata"></video>`}
         <span class="gal-t">${tagMap[g.kind] || g.kind}</span>
-        <button class="gal-x" title="删除作品" data-kind="${esc(g.kind)}" data-name="${esc(g.rel || g.name)}" onclick="event.stopPropagation();deleteGallery(this.dataset.kind,this.dataset.name)">×</button>
+        <button class="gal-x" title="删除作品" data-kind="${esc(g.kind)}" data-name="${esc(g.name)}" data-rel="${esc(key)}" onclick="event.stopPropagation();deleteGallery(this.dataset.kind,this.dataset.name,this.dataset.rel)">×</button>
       </div>
-      <div data-i18n-skip class="gal-n mono" title="${esc(g.name)}">${esc(g.name)}</div>
-    </div>`).join('');
+      <div data-i18n-skip class="gal-n mono" title="${esc(key)}">${esc(key)}</div>
+    </div>`;
+  }).join('');
 }
 
-async function deleteGallery(kind, name) {
-  if (!confirm(I18n.text('确定删除作品 ' + I18n.protect(name) + '？'))) return;
+async function deleteGallery(kind, name, rel = '') {
+  const disp = rel || name;
+  if (!confirm(I18n.text('确定删除作品 ' + I18n.protect(disp) + '？'))) return;
   try {
-    await apiJson('/api/gallery/delete', { method: 'POST', body: JSON.stringify({ kind, name }) });
-    if (activeStageItem?.name === name) activeStageItem = null;
+    await apiJson('/api/gallery/delete', { method: 'POST', body: JSON.stringify({ kind, name, rel: rel || name }) });
+    if (activeStageItem && ((activeStageItem.rel || activeStageItem.name) === disp)) activeStageItem = null;
     await loadGallery();
     renderActiveStage();
     toast('已删除');
   } catch (err) { toast(err.message); }
+}
+
+async function extractLastFrameToVideo(kindArg = '', relArg = '') {
+  const kind = kindArg || activeStageItem?.kind || '';
+  const rel = relArg || activeStageItem?.rel || activeStageItem?.name || '';
+  if (!['video', 'swap'].includes(kind) || !rel) {
+    return toast('请先选择一个已生成的视频作品');
+  }
+  try {
+    toast('正在提取视频最后一帧...');
+    const res = await apiJson('/api/extract-last-frame', {
+      method: 'POST',
+      body: JSON.stringify({ kind, rel, name: rel })
+    });
+    closeTaskDrawer();
+    if (state.video.submode === 'fl2va') {
+      state.video.firstPath = res.path;
+      state.video.firstUrl = res.url;
+      state.video.firstName = res.name;
+    } else {
+      state.video.singlePath = res.path;
+      state.video.singleUrl = res.url;
+      state.video.singleName = res.name;
+      setVidSubmode('standard');
+    }
+    setTask('video');
+    renderVidDrops();
+    schedulePreview(true);
+    toast('已提取视频尾帧并设为下一段视频首帧');
+  } catch (err) {
+    toast(err.message);
+  }
 }
 
 function handoffImage(dest) {
@@ -5671,12 +5839,20 @@ function handoffImage(dest) {
 function reuseActiveStageMeta() {
   const p = activeStageItem?.meta?.params;
   if (!p) return toast('该作品无保存的参数元数据');
+  applyMetaParamsToWorkspace(activeStageItem.kind, p);
+  toast('已从 .meta.json 完整恢复该作品参数');
+}
+
+function applyMetaParamsToWorkspace(kind, p) {
+  if (!p || !['video', 'image', 'swap'].includes(kind)) return;
+  if (task !== kind) setTask(kind);
   const setIfOpt = (id, val, fb) => {
     const el = document.getElementById(id);
     if (!el || val == null) return;
     el.value = [...el.options].some(o => o.value === val) ? val : (fb ?? el.value);
   };
-  if (activeStageItem.kind === 'video') {
+  if (p.out_name != null) syncBatchField('outName', p.out_name);
+  if (kind === 'video') {
     if (p.video_submode && ['standard', 'multiref', 'fl2va'].includes(p.video_submode)) setVidSubmode(p.video_submode);
     if (p.prompt != null) syncVidField('prompt', p.prompt);
     if (p.aspect) syncVidField('aspect', p.aspect);
@@ -5733,7 +5909,7 @@ function reuseActiveStageMeta() {
     updateBeginnerSyncBanner();
     drawSig();
     schedulePreview(true);
-  } else if (activeStageItem.kind === 'image') {
+  } else if (kind === 'image') {
     if (p.prompt != null) syncImgField('prompt', p.prompt);
     if (p.aspect) syncImgField('aspect', p.aspect);
     if (p.megapixels) syncImgField('mp', p.megapixels);
@@ -5750,7 +5926,7 @@ function reuseActiveStageMeta() {
     if (p.seed != null) document.getElementById('piSeed').value = p.seed;
     if (p.extra_args != null) document.getElementById('piExtra').value = p.extra_args;
     schedulePreview(true);
-  } else if (activeStageItem.kind === 'swap') {
+  } else if (kind === 'swap') {
     if (p.swap_engine) setSwapEngine(p.swap_engine, { preserveCkpt: true, preserveMp: true, silent: true });
     if (p.role_desc != null) syncSwapField('role', p.role_desc);
     if (p.target_desc != null) syncSwapField('target', p.target_desc);
@@ -5793,7 +5969,355 @@ function reuseActiveStageMeta() {
     if (p.extra_args != null) document.getElementById('psExtra').value = p.extra_args;
     schedulePreview(true);
   }
-  toast('已从 .meta.json 完整恢复该作品参数');
+}
+
+/* ================= TWO-LIST TASK DRAWER (BATCH QUEUE + HISTORY) ================= */
+function openTaskDrawer(tab = 'queue') {
+  const mask = document.getElementById('taskDrawerModal');
+  if (mask) mask.classList.add('open');
+  switchTaskDrawerTab(tab);
+  refreshQueueAndHistory();
+}
+
+function closeTaskDrawer() {
+  document.getElementById('taskDrawerModal')?.classList.remove('open');
+}
+
+function switchTaskDrawerTab(tab) {
+  taskDrawerTab = tab === 'history' ? 'history' : 'queue';
+  document.getElementById('tdTabQueue')?.classList.toggle('active', taskDrawerTab === 'queue');
+  document.getElementById('tdTabHistory')?.classList.toggle('active', taskDrawerTab === 'history');
+  document.getElementById('tdPaneQueue')?.classList.toggle('hidden', taskDrawerTab !== 'queue');
+  document.getElementById('tdPaneHistory')?.classList.toggle('hidden', taskDrawerTab !== 'history');
+  if (taskDrawerTab === 'history') loadHistoryList();
+  else renderBatchQueuePane();
+}
+
+function applyQueueSnapshot(snap) {
+  if (!snap || typeof snap !== 'object') return;
+  queueSnap = snap;
+  const totalQ = Number(snap.total_queued || 0);
+  const histCnt = Number(snap.history_count || 0);
+  const topBadge = document.getElementById('taskDrawerBadge');
+  if (topBadge) {
+    topBadge.textContent = String(totalQ);
+    topBadge.classList.toggle('idle', totalQ === 0);
+  }
+  const qCntEl = document.getElementById('tdCntQueue');
+  if (qCntEl) {
+    qCntEl.textContent = String(totalQ);
+    qCntEl.classList.toggle('idle', totalQ === 0);
+  }
+  const hCntEl = document.getElementById('tdCntHistory');
+  if (hCntEl) {
+    hCntEl.textContent = String(histCnt);
+    hCntEl.classList.toggle('idle', histCnt === 0);
+  }
+  if (document.getElementById('taskDrawerModal')?.classList.contains('open')) {
+    renderBatchQueuePane();
+  }
+}
+
+async function refreshQueueAndHistory() {
+  try {
+    const q = await apiJson('/api/queue');
+    applyQueueSnapshot(q);
+  } catch {}
+  await loadHistoryList();
+}
+
+function _kindBadgeLabel(kind) {
+  if (kind === 'swap') return '视频换人';
+  if (kind === 'video') return '视频生成';
+  if (kind === 'image') return '超清生图';
+  return kind || '任务';
+}
+
+function _statusBadgeLabel(st) {
+  if (st === 'running') return '执行中';
+  if (st === 'queued' || st === 'pending') return '排队中';
+  if (st === 'done') return '成功';
+  if (st === 'failed') return '失败';
+  if (st === 'canceled') return '已取消';
+  return st || '';
+}
+
+function _seedModeLabel(sm) {
+  if (sm === 'same') return '固定同种子';
+  if (sm === 'increment') return '递增种子';
+  return '随机抽卡';
+}
+
+function renderBatchQueuePane() {
+  const sumEl = document.getElementById('tdQueueSummary');
+  const pauseBtn = document.getElementById('btnQueuePause');
+  const listEl = document.getElementById('tdQueueList');
+  if (!listEl) return;
+
+  const active = queueSnap?.active || null;
+  const pending = queueSnap?.pending || [];
+  const paused = !!queueSnap?.paused;
+
+  if (pauseBtn) pauseBtn.textContent = paused ? '恢复排队' : '暂停后续排队';
+  if (sumEl) {
+    if (queueSnap?.system_busy) sumEl.textContent = `系统维护中：${queueSnap.system_title || ''}`;
+    else if (active && pending.length) sumEl.textContent = paused ? `执行中 1 项 · 已暂停后续 ${pending.length} 项` : `执行中 1 项 · 排队等待 ${pending.length} 项`;
+    else if (active) sumEl.textContent = '执行中 1 项';
+    else if (pending.length) sumEl.textContent = paused ? `队列已暂停 · 待跑 ${pending.length} 项` : `排队等待 ${pending.length} 项`;
+    else sumEl.textContent = '队列空闲';
+  }
+
+  const parts = [];
+  if (active) {
+    const srcTag = active.source === 'mcp' ? '<span class="td-pill mcp" data-i18n-skip>LAN MCP</span>' : '';
+    const seedTxt = active.seed >= 0 ? `seed=${active.seed}` : '随机种子';
+    parts.push(`<div class="td-card active-run">
+      <div class="td-card-top">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="td-pill running">执行中</span>
+          <span class="td-pill canceled">${_kindBadgeLabel(active.kind)}</span>
+          ${srcTag}
+          <span class="td-card-title" data-i18n-skip>${esc(active.title)}</span>
+        </div>
+        <div class="td-ops">
+          <button type="button" class="btn btn-sm" onclick="closeTaskDrawer();openLastTaskLog()">查看日志</button>
+          <button type="button" class="btn btn-sm btn-red" onclick="removeQueueTask('${esc(active.id)}')">停止当前</button>
+        </div>
+      </div>
+      <div class="td-meta-row">
+        <span class="mono" data-i18n-skip>${esc(seedTxt)}</span>
+        ${active.out_name ? `<span class="mono" data-i18n-skip>${esc(active.out_name)}</span>` : ''}
+        <span data-i18n-skip>${esc(active.progress_text || '')}</span>
+      </div>
+      ${active.prompt ? `<div class="td-prompt" data-i18n-skip>${esc(active.prompt.slice(0, 180))}</div>` : ''}
+    </div>`);
+  }
+
+  pending.forEach((it, idx) => {
+    const srcTag = it.source === 'mcp' ? '<span class="td-pill mcp" data-i18n-skip>LAN MCP</span>' : '';
+    const seedTxt = it.seed >= 0 ? `seed=${it.seed}` : '随机种子';
+    parts.push(`<div class="td-card">
+      <div class="td-card-top">
+        <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;">
+          <span class="td-pill queued mono" data-i18n-skip>#${idx + 1}</span>
+          <span class="td-pill canceled">${_kindBadgeLabel(it.kind)}</span>
+          ${srcTag}
+          <span class="td-card-title" data-i18n-skip>${esc(it.title)}</span>
+        </div>
+        <div class="td-ops">
+          <button type="button" class="btn btn-sm" ${idx === 0 ? 'disabled' : ''} title="上移" onclick="reorderPendingTask('${esc(it.id)}','up')">↑</button>
+          <button type="button" class="btn btn-sm" ${idx === pending.length - 1 ? 'disabled' : ''} title="下移" onclick="reorderPendingTask('${esc(it.id)}','down')">↓</button>
+          <button type="button" class="btn btn-sm" title="移出队列" onclick="removeQueueTask('${esc(it.id)}')">×</button>
+        </div>
+      </div>
+      <div class="td-meta-row">
+        <span class="mono" data-i18n-skip>${esc(seedTxt)}</span>
+        ${it.batch_total > 1 ? `<span>${_seedModeLabel(it.seed_mode)}</span>` : ''}
+        ${it.out_name ? `<span class="mono" data-i18n-skip>${esc(it.out_name)}</span>` : ''}
+      </div>
+      ${it.prompt ? `<div class="td-prompt" data-i18n-skip>${esc(it.prompt.slice(0, 160))}</div>` : ''}
+    </div>`);
+  });
+
+  if (!parts.length) {
+    listEl.innerHTML = '<div class="empty-stage" style="padding:28px 16px;"><div style="font-weight:700;color:var(--ink-2);">当前没有运行或排队中的批量任务</div><div class="sub">可在左侧设置「连跑次数」与「种子策略」批量抽卡，或点击「+ 加入队列」连续排单。</div></div>';
+  } else {
+    listEl.innerHTML = parts.join('');
+  }
+}
+
+async function toggleQueuePause() {
+  try {
+    const res = await apiJson('/api/queue/pause', { method: 'POST', body: JSON.stringify({ paused: !queueSnap?.paused }) });
+    if (res.queue) applyQueueSnapshot(res.queue);
+    toast(res.paused ? '已暂停后续排队（当前任务完成后停止）' : '已恢复批量队列执行');
+  } catch (err) { toast(err.message); }
+}
+
+async function reorderPendingTask(id, direction) {
+  try {
+    const res = await apiJson(`/api/queue/${encodeURIComponent(id)}/reorder`, {
+      method: 'POST',
+      body: JSON.stringify({ direction })
+    });
+    if (res.queue) applyQueueSnapshot(res.queue);
+  } catch (err) { toast(err.message); }
+}
+
+async function removeQueueTask(id) {
+  try {
+    const res = await apiJson(`/api/queue/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    if (res.queue) applyQueueSnapshot(res.queue);
+    toast(res.action === 'canceling_active' ? '正在停止当前运行任务...' : '已移出批量队列');
+  } catch (err) { toast(err.message); }
+}
+
+async function clearPendingQueue() {
+  if (!(queueSnap?.pending_count > 0)) return toast('当前没有待跑任务');
+  if (!confirm(I18n.text('确定清空全部排队中的待跑任务？'))) return;
+  try {
+    const res = await apiJson('/api/queue/clear', { method: 'POST' });
+    if (res.queue) applyQueueSnapshot(res.queue);
+    toast(`已清空 ${res.cleared || 0} 条待跑任务`);
+  } catch (err) { toast(err.message); }
+}
+
+function debouncedLoadHistory() {
+  clearTimeout(historySearchTimer);
+  historySearchTimer = setTimeout(loadHistoryList, 200);
+}
+
+async function loadHistoryList() {
+  try {
+    const kind = document.getElementById('thKindFilter')?.value || '';
+    const status = document.getElementById('thStatusFilter')?.value || '';
+    const search = (document.getElementById('thSearchInput')?.value || '').trim();
+    const qs = new URLSearchParams({ kind, status, search, limit: '200' }).toString();
+    const data = await apiJson('/api/history?' + qs);
+    historyItems = data.items || [];
+    const hCntEl = document.getElementById('tdCntHistory');
+    if (hCntEl) {
+      const tot = Number(data.total ?? historyItems.length);
+      hCntEl.textContent = String(tot);
+      hCntEl.classList.toggle('idle', tot === 0);
+    }
+    const validIds = new Set(historyItems.map(x => x.id));
+    historySelected = new Set([...historySelected].filter(id => validIds.has(id)));
+    renderHistoryPane();
+  } catch {}
+}
+
+function toggleHistorySelectAll(checked) {
+  historySelected.clear();
+  if (checked) historyItems.forEach(it => historySelected.add(it.id));
+  renderHistoryPane();
+}
+
+function toggleHistorySelectOne(id, checked) {
+  if (checked) historySelected.add(id);
+  else historySelected.delete(id);
+}
+
+function _historyParamsTableHtml(params) {
+  if (!params || typeof params !== 'object') return '';
+  const keys = ['checkpoint', 'lora', 'lora_strength', 'swap_engine', 'video_submode', 'aspect', 'mp', 'megapixels', 'seconds', 'duration_mode', 'sampler', 'steps', 'cfg', 'seed', 'out_name'];
+  const rows = [];
+  keys.forEach(k => {
+    const v = params[k];
+    if (v !== undefined && v !== null && v !== '') {
+      rows.push(`<tr><td class="mono" data-i18n-skip>${esc(k)}</td><td class="mono" data-i18n-skip>${esc(typeof v === 'object' ? JSON.stringify(v) : String(v))}</td></tr>`);
+    }
+  });
+  if (!rows.length) return '';
+  return `<details class="fold" style="padding:4px 8px;"><summary style="font-size:11.5px;">查看完整参数</summary><table class="td-kv">${rows.join('')}</table></details>`;
+}
+
+function renderHistoryPane() {
+  const listEl = document.getElementById('tdHistoryList');
+  if (!listEl) return;
+  const selAll = document.getElementById('thSelAll');
+  if (selAll) selAll.checked = historyItems.length > 0 && historyItems.every(it => historySelected.has(it.id));
+
+  if (!historyItems.length) {
+    listEl.innerHTML = '<div class="empty-stage" style="padding:28px 16px;"><div style="font-weight:700;color:var(--ink-2);">暂无历史任务记录</div><div class="sub">完成的生图、生视频与换人任务会自动持久化到这里，支持回看与重跑。</div></div>';
+    return;
+  }
+
+  listEl.innerHTML = historyItems.map(it => {
+    const st = it.status || 'done';
+    const checked = historySelected.has(it.id) ? 'checked' : '';
+    const srcTag = it.source === 'mcp' ? '<span class="td-pill mcp" data-i18n-skip>LAN MCP</span>' : '';
+    const canLastFrame = st === 'done' && ['video', 'swap'].includes(it.kind) && (it.output_rel || it.output_name);
+    const thumbHtml = (st === 'done' && it.result_url)
+      ? (it.kind === 'image'
+          ? `<a href="${esc(it.result_url)}" target="_blank" rel="noopener"><img class="td-thumb" src="${esc(it.result_url)}" loading="lazy" /></a>`
+          : `<video class="td-thumb" src="${esc(it.result_url)}" muted preload="metadata"></video>`)
+      : '';
+    const timeTxt = (it.finished_at || it.created_at || '').replace('T', ' ').slice(5, 16);
+    const seedTxt = it.seed >= 0 ? `seed=${it.seed}` : '随机种子';
+    return `<div class="td-card">
+      <div class="td-card-top">
+        <div style="display:flex;align-items:flex-start;gap:7px;min-width:0;flex:1;">
+          <input type="checkbox" ${checked} style="margin-top:3px;width:auto;" onchange="toggleHistorySelectOne('${esc(it.id)}', this.checked)" />
+          <div style="display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;">
+            <div style="display:flex;align-items:center;gap:5px;flex-wrap:wrap;">
+              <span class="td-pill ${esc(st)}">${_statusBadgeLabel(st)}</span>
+              <span class="td-pill canceled">${_kindBadgeLabel(it.kind)}</span>
+              ${srcTag}
+              <span class="td-card-title" data-i18n-skip>${esc(it.title)}</span>
+            </div>
+            <div class="td-meta-row">
+              <span class="mono" data-i18n-skip>${esc(timeTxt)}</span>
+              ${it.elapsed_text ? `<span data-i18n-skip>${esc(it.elapsed_text)}</span>` : ''}
+              <span class="mono" data-i18n-skip>${esc(seedTxt)}</span>
+              ${it.output_rel ? `<span class="mono" data-i18n-skip>${esc(it.output_rel)}</span>` : ''}
+            </div>
+          </div>
+        </div>
+        ${thumbHtml}
+      </div>
+      ${it.prompt ? `<div class="td-prompt" data-i18n-skip>${esc(it.prompt.slice(0, 180))}</div>` : ''}
+      ${it.error ? `<div class="td-err" data-i18n-skip>${esc(it.error)}</div>` : ''}
+      <div class="td-ops">
+        <button type="button" class="btn btn-sm btn-blue" onclick="rerunHistoryTask('${esc(it.id)}')">直接重跑</button>
+        <button type="button" class="btn btn-sm" onclick="prefillFromHistory('${esc(it.id)}')">回填修改</button>
+        ${canLastFrame ? `<button type="button" class="btn btn-sm" data-kind="${esc(it.kind)}" data-rel="${esc(it.output_rel || it.output_name)}" onclick="extractLastFrameToVideo(this.dataset.kind, this.dataset.rel)">尾帧续拍</button>` : ''}
+        ${(st === 'done' && it.result_url) ? `<a class="btn btn-sm" href="${esc(it.result_url)}" download>下载</a>` : ''}
+        <button type="button" class="btn btn-sm" onclick="deleteHistoryTask('${esc(it.id)}')">删除</button>
+      </div>
+      ${_historyParamsTableHtml(it.params)}
+    </div>`;
+  }).join('');
+}
+
+async function rerunHistoryTask(id) {
+  try {
+    const res = await apiJson(`/api/history/${encodeURIComponent(id)}/rerun`, { method: 'POST' });
+    if (res.queue) applyQueueSnapshot(res.queue);
+    if (!sseSource) startTaskWatch(true);
+    switchTaskDrawerTab('queue');
+    toast('已按原参数重新加入批量队列');
+  } catch (err) { toast(err.message); }
+}
+
+function prefillFromHistory(id) {
+  const it = historyItems.find(x => x.id === id);
+  if (!it || !it.params) return toast('该历史记录缺少可回填参数');
+  applyMetaParamsToWorkspace(it.kind, it.params);
+  closeTaskDrawer();
+  toast('已将历史参数回填到工作台');
+}
+
+async function deleteHistoryTask(id) {
+  try {
+    await apiJson(`/api/history/${encodeURIComponent(id)}`, { method: 'DELETE' });
+    historySelected.delete(id);
+    await loadHistoryList();
+    toast('已删除历史记录');
+  } catch (err) { toast(err.message); }
+}
+
+async function deleteSelectedHistory() {
+  const ids = [...historySelected];
+  if (!ids.length) return toast('请先勾选要删除的历史记录');
+  if (!confirm(I18n.text(`确定删除所选 ${ids.length} 条历史记录？`))) return;
+  try {
+    await apiJson('/api/history/delete-many', { method: 'POST', body: JSON.stringify({ ids }) });
+    historySelected.clear();
+    await loadHistoryList();
+    toast('已完成批量删除');
+  } catch (err) { toast(err.message); }
+}
+
+async function clearAllHistory() {
+  if (!historyItems.length) return toast('当前没有历史记录');
+  if (!confirm(I18n.text('确定清空全部历史任务记录？该操作不可恢复。'))) return;
+  try {
+    await apiJson('/api/history/clear', { method: 'POST', body: JSON.stringify({ confirm: true }) });
+    historySelected.clear();
+    await loadHistoryList();
+    toast('已清空全部历史任务');
+  } catch (err) { toast(err.message); }
 }
 
 function setSwapStage(m) {
@@ -6191,6 +6715,104 @@ function fillSettingsModal() {
   if (autoUpdEl) autoUpdEl.checked = c.auto_check_update !== false;
   const mirrorEl = document.getElementById('cfgUpdateMirror');
   if (mirrorEl) mirrorEl.value = c.update_mirror || '';
+  loadMcpStatus();
+}
+
+/* ================= HARDENED LAN MCP COMPUTE SETTINGS ================= */
+async function loadMcpStatus() {
+  try {
+    mcpStatus = await apiJson('/api/mcp/status');
+    renderMcpSettings();
+  } catch {}
+}
+
+function renderMcpSettings() {
+  const st = mcpStatus || appStatus?.mcp || {};
+  const badge = document.getElementById('cfgMcpBadge');
+  const enEl = document.getElementById('cfgMcpEnabled');
+  const portEl = document.getElementById('cfgMcpPort');
+  const urlsEl = document.getElementById('cfgMcpUrls');
+  const tokEl = document.getElementById('cfgMcpToken');
+  const jsonEl = document.getElementById('cfgMcpJson');
+  if (badge) {
+    badge.className = 'td-pill ' + (st.running ? 'done' : 'canceled');
+    badge.textContent = st.running ? '运行中' : '已停止';
+  }
+  if (enEl) enEl.checked = !!st.enabled;
+  if (portEl && st.port) portEl.value = String(st.port);
+  if (urlsEl) {
+    const urls = (st.lan_urls && st.lan_urls.length) ? st.lan_urls : (st.local_url ? [st.local_url] : []);
+    urlsEl.textContent = st.last_error
+      ? ('Error: ' + st.last_error)
+      : (urls.length ? ('MCP Endpoint: ' + urls.join('  |  ')) : '');
+  }
+  if (tokEl) tokEl.value = st.token || '';
+  if (jsonEl) jsonEl.textContent = st.client_config_json || '';
+}
+
+async function applyMcpLanConfig() {
+  const enabled = !!document.getElementById('cfgMcpEnabled')?.checked;
+  const port = Number(document.getElementById('cfgMcpPort')?.value || 17890);
+  try {
+    const res = await apiJson('/api/mcp/config', {
+      method: 'POST',
+      body: JSON.stringify({ enabled, port })
+    });
+    mcpStatus = res.mcp;
+    renderMcpSettings();
+    toast(enabled ? '局域网 MCP 算力服务已启动' : '局域网 MCP 算力服务已停止');
+  } catch (err) {
+    await loadMcpStatus();
+    toast(err.message);
+  }
+}
+
+function toggleMcpTokenVisibility() {
+  const el = document.getElementById('cfgMcpToken');
+  const btn = document.getElementById('btnMcpToggleTok');
+  if (!el) return;
+  const showing = el.type === 'text';
+  el.type = showing ? 'password' : 'text';
+  if (btn) btn.textContent = showing ? '显示' : '隐藏';
+}
+
+async function copyMcpToken() {
+  const tok = document.getElementById('cfgMcpToken')?.value || '';
+  if (!tok) return toast('请先开启服务生成随机密钥');
+  try {
+    await navigator.clipboard.writeText(tok);
+    toast('已复制 MCP 密钥');
+  } catch { toast('复制失败，请手动复制'); }
+}
+
+async function copyMcpClientJson() {
+  const txt = document.getElementById('cfgMcpJson')?.textContent || '';
+  if (!txt) return toast('暂无配置内容');
+  try {
+    await navigator.clipboard.writeText(txt);
+    toast('已复制 MCP 客户端配置 JSON');
+  } catch { toast('复制失败，请手动复制'); }
+}
+
+async function rotateMcpToken() {
+  if (!confirm(I18n.text('确定重置 MCP 密钥？旧密钥会立即失效，已连接客户端需更新密钥。'))) return;
+  try {
+    const res = await apiJson('/api/mcp/rotate-token', { method: 'POST' });
+    mcpStatus = res.mcp;
+    renderMcpSettings();
+    toast('已重置 MCP 密钥并实时生效');
+  } catch (err) { toast(err.message); }
+}
+
+async function configureMcpFirewall(enable) {
+  const port = Number(document.getElementById('cfgMcpPort')?.value || 17890);
+  try {
+    const res = await apiJson('/api/mcp/firewall', {
+      method: 'POST',
+      body: JSON.stringify({ enable: !!enable, port })
+    });
+    toast(res.message || (enable ? '已放行防火墙规则' : '已移除防火墙规则'));
+  } catch (err) { toast(err.message); }
 }
 
 async function fetchLlmModels(btn) {
@@ -6254,659 +6876,6 @@ async function saveSettings() {
     toast('设置已保存，显存安全线已实时生效');
   } catch (err) { toast(err.message); }
 }
-
-/* ================= TASK HISTORY & QUEUE ================= */
-const TH_STATUS = {
-  pending: ['等待中', 'b-amber', '⏳'],
-  running: ['执行中', 'b-blue', '▶'],
-  success: ['成功', 'b-green', '✓'],
-  failed: ['失败', 'b-red', '✕'],
-  cancelled: ['已取消', 'b-gray', '⏹'],
-};
-const TH_KIND = { image: '超清生图', video: '视频生成', swap: '视频换人' };
-const TH_VISIBLE_KINDS = ['swap', 'video', 'image'];
-
-/* Detail param rows: field order mirrors the submit workbench form; labels reuse
-   the form's wording through i18n keys (zh source + en translation in locales). */
-const TH_LABELS = {
-  'th.ckptImage': ['生图主模型', 'Image checkpoint'],
-  'th.ckptVideo': ['主模型 DiT', 'DiT checkpoint'],
-  'th.ckptSwap': ['Ref2VA 主模型', 'Ref2VA checkpoint'],
-  'th.imageVae': ['2D 生图 VAE', '2D image VAE'],
-  'th.textEnc': ['文本编码器', 'Text encoder'],
-  'th.loraImage': ['风格 LoRA', 'Style LoRA'],
-  'th.loraVideo': ['主 LoRA', 'Main LoRA'],
-  'th.loraSwap': ['加速 / 风格 LoRA', 'Speed & style LoRA'],
-  'th.loraStr': ['LoRA 强度', 'LoRA strength'],
-  'th.lora2': ['副 LoRA', 'Second LoRA'],
-  'th.lora2Str': ['副 LoRA 强度', 'Second LoRA strength'],
-  'th.dwd': ['pi-H3 DWD 适配器', 'pi-H3 DWD adapter'],
-  'th.loraMode': ['LoRA 挂载模式', 'LoRA mount mode'],
-  'th.vaeEnc': ['VAE 编码 (enc)', 'VAE encoder precision'],
-  'th.vaeDec': ['VAE 解码 (dec)', 'VAE decoder precision'],
-  'th.ditQuant': ['DiT 精度', 'DiT precision'],
-  'th.attnQuant': ['注意力精度', 'Attention precision'],
-  'th.submode': ['生成子模式', 'Generation submode'],
-  'th.refImage': ['首帧 / 单图参考', 'First frame / reference'],
-  'th.refItems': ['多参考素材', 'Multi-reference items'],
-  'th.refImages': ['参考图（1–9 张）', 'Reference images (1-9)'],
-  'th.firstFrame': ['起始首帧图', 'First frame'],
-  'th.lastFrame': ['结束尾帧图', 'Last frame'],
-  'th.keepRaw': ['保持原提示词纯净', 'Keep prompt as written'],
-  'th.promptNeg': ['负向提示词', 'Negative prompt'],
-  'th.audioVid': ['音频轨模式', 'Audio mode'],
-  'th.audioSwap': ['音轨策略', 'Audio policy'],
-  'th.audioFile': ['外部音轨', 'External audio file'],
-  'th.aspectVid': ['画面比例', 'Aspect ratio'],
-  'th.aspectSwap': ['输出比例', 'Output aspect ratio'],
-  'th.mpOfficial': ['官方像素档位', 'Resolution tier'],
-  'th.mpImage': ['像素级别', 'Resolution tier'],
-  'th.seconds': ['时长', 'Duration'],
-  'th.winMode': ['长视频分窗模式', 'Window mode'],
-  'th.winBlend': ['窗口融合', 'Window blend'],
-  'th.winRope': ['RoPE 模式', 'RoPE mode'],
-  'th.winFrames': ['窗口帧数', 'Window frames'],
-  'th.winOverlap': ['重叠帧数', 'Overlap frames'],
-  'th.crf': ['视频 CRF', 'Video CRF'],
-  'th.pixFmt': ['色彩格式', 'Pixel format'],
-  'th.cudaGraph': ['CUDA Graph', 'CUDA Graph'],
-  'th.refVlmDrop': ['Ref VLM Drop', 'Ref VLM drop'],
-  'th.swapEngine': ['换人引擎', 'Swap engine'],
-  'th.refCache': ['DnA 参考缓存', 'DnA ref cache'],
-  'th.pins': ['关键帧号', 'Keyframe pins'],
-  'th.keyframeUntil': ['关键帧保持比例', 'Keyframe until'],
-  'th.sampler': ['采样器', 'Sampler'],
-  'th.steps': ['步数', 'Steps'],
-  'th.shift': ['Shift (视/音)', 'Shift (video/audio)'],
-  'th.cfg': ['CFG (1.0=关)', 'CFG (1.0=off)'],
-  'th.seed': ['随机种子', 'Seed'],
-  'th.stepCache': ['TeaCache 步间缓存', 'Step cache'],
-  'th.stepCacheThresh': ['缓存阈值', 'Cache threshold'],
-  'th.knots': ['手动 Sigmas', 'Manual sigmas'],
-  'th.spark': ['Spark 稀疏注意力', 'Spark attention'],
-  'th.sparkTau': ['Tau', 'Tau'],
-  'th.sparkWarmup': ['Warmup', 'Warmup'],
-  'th.sparkMinRows': ['Min Rows', 'Min rows'],
-  'th.sparkTopk': ['Top-K', 'Top-K'],
-  'th.extraArgs': ['附加 CLI 参数', 'Extra CLI args'],
-  'th.size': ['输出尺寸', 'Output size'],
-  'th.expert': ['防呆联动开关', 'Expert override'],
-  'th.refTokens': ['参考 Token 裁剪', 'Reference token pruning'],
-  'th.roleImage': ['角色参考图', 'Character image'],
-  'th.guideVideo': ['原动作视频', 'Source video'],
-  'th.extraRefs': ['追加服装 / 道具参考图', 'Extra costume & prop refs'],
-  'th.targetDesc': ['原视频要换谁', 'Swap target'],
-  'th.charType': ['角色类型', 'Character type'],
-  'th.promptStyle': ['指令结构', 'Prompt format'],
-  'th.turnaround': ['角色图是三视图', 'Turnaround sheet'],
-  'th.keepBg': ['保留原背景与光影', 'Keep background & lighting'],
-  'th.blur': ['原片防残留柔化', 'Source blur'],
-  'th.guideMp': ['引导视频精细度', 'Guide video detail'],
-  'th.durationMode': ['片段长度', 'Clip duration'],
-  'th.startSec': ['试片起始秒', 'Clip start (s)'],
-  'th.refMask': ['自定义参考掩码', 'Custom reference mask'],
-  'th.codecopsd': ['CodecOpsd 编码', 'CodecOpsd'],
-  'th.outName': ['输出文件名', 'Output name'],
-  'th.yes': ['是', 'Yes'],
-  'th.no': ['否', 'No'],
-};
-const TH_FIELD_ORDER = {
-  image: ['checkpoint', 'image_vae', 'text_encoder', 'lora', 'lora_strength', 'ref_images', 'keep_raw_prompt', 'aspect', 'megapixels', 'out_name', 'steps', 'cfg', 'seed', 'extra_args'],
-  video: ['checkpoint', 'dit_quant', 'attn_quant', 'text_encoder', 'lora', 'lora_strength', 'lora2', 'lora2_strength', 'dwd_adapter', 'lora_mode', 'vae_enc_quant', 'vae_dec_quant', 'video_submode', 'ref_image', 'ref_items', 'first_frame', 'last_frame', 'keep_raw_prompt', 'prompt_neg', 'audio_mode', 'audio_file', 'aspect', 'mp', 'seconds', 'out_name', 'window_mode', 'window_blend', 'window_rope', 'window_frames', 'window_overlap', 'crf', 'pix_fmt', 'cuda_graph', 'ref_vlm_drop', 'ref_cache', 'sampler', 'steps', 'shift', 'cfg', 'seed', 'step_cache', 'knots', 'spark_mode', 'spark_tau', 'spark_warmup', 'spark_min_rows', 'extra_args'],
-  swap: ['swap_engine', 'checkpoint', 'lora', 'lora_strength', 'dit_quant', 'text_encoder', 'ref_tokens', 'ref_cache', 'pins', 'keyframe_until', 'role_image', 'guide_video', 'extra_ref_images', 'target_desc', 'char_type', 'prompt_style', 'aspect', 'mp', 'duration_mode', 'start_sec', 'out_name', 'guide_mp', 'blur_mode', 'audio_mode', 'window_mode', 'spark_mode', 'window_frames', 'window_overlap', 'steps', 'seed', 'keep_bg', 'is_turnaround', 'ref_mask', 'extra_args', 'crf', 'pix_fmt', 'cuda_graph'],
-};
-const TH_FIELD_LABELS = {
-  image: { checkpoint: 'th.ckptImage', image_vae: 'th.imageVae', text_encoder: 'th.textEnc', lora: 'th.loraImage', lora_strength: 'th.loraStr', ref_images: 'th.refImages', keep_raw_prompt: 'th.keepRaw', aspect: 'th.aspectVid', megapixels: 'th.mpImage', steps: 'th.steps', cfg: 'th.cfg', seed: 'th.seed', extra_args: 'th.extraArgs', lora_mode: 'th.loraMode', lora2: 'th.lora2', lora2_strength: 'th.lora2Str', dit_quant: 'th.ditQuant', attn_quant: 'th.attnQuant', cuda_graph: 'th.cudaGraph', prompt_neg: 'th.promptNeg', ref_image: 'th.refImage', sampler: 'th.sampler', shift: 'th.shift', knots: 'th.knots', expert_override: 'th.expert', size: 'th.size', out_name: 'th.outName' },
-  video: { checkpoint: 'th.ckptVideo', dit_quant: 'th.ditQuant', attn_quant: 'th.attnQuant', text_encoder: 'th.textEnc', lora: 'th.loraVideo', lora_strength: 'th.loraStr', lora2: 'th.lora2', lora2_strength: 'th.lora2Str', dwd_adapter: 'th.dwd', lora_mode: 'th.loraMode', vae_enc_quant: 'th.vaeEnc', vae_dec_quant: 'th.vaeDec', video_submode: 'th.submode', ref_image: 'th.refImage', ref_items: 'th.refItems', first_frame: 'th.firstFrame', last_frame: 'th.lastFrame', keep_raw_prompt: 'th.keepRaw', prompt_neg: 'th.promptNeg', audio_mode: 'th.audioVid', audio_file: 'th.audioFile', aspect: 'th.aspectVid', mp: 'th.mpOfficial', seconds: 'th.seconds', window_mode: 'th.winMode', window_blend: 'th.winBlend', window_rope: 'th.winRope', window_frames: 'th.winFrames', window_overlap: 'th.winOverlap', crf: 'th.crf', pix_fmt: 'th.pixFmt', cuda_graph: 'th.cudaGraph', ref_vlm_drop: 'th.refVlmDrop', sampler: 'th.sampler', steps: 'th.steps', shift: 'th.shift', cfg: 'th.cfg', seed: 'th.seed', step_cache: 'th.stepCache', step_cache_thresh: 'th.stepCacheThresh', knots: 'th.knots', spark_mode: 'th.spark', spark_tau: 'th.sparkTau', spark_warmup: 'th.sparkWarmup', spark_min_rows: 'th.sparkMinRows', spark_topk: 'th.sparkTopk', extra_args: 'th.extraArgs', size: 'th.size', expert_override: 'th.expert', out_name: 'th.outName' },
-  swap: { checkpoint: 'th.ckptSwap', lora: 'th.loraSwap', lora_strength: 'th.loraStr', dit_quant: 'th.ditQuant', text_encoder: 'th.textEnc', ref_tokens: 'th.refTokens', role_image: 'th.roleImage', guide_video: 'th.guideVideo', extra_ref_images: 'th.extraRefs', target_desc: 'th.targetDesc', char_type: 'th.charType', prompt_style: 'th.promptStyle', aspect: 'th.aspectSwap', mp: 'th.mpOfficial', duration_mode: 'th.durationMode', start_sec: 'th.startSec', guide_mp: 'th.guideMp', blur_mode: 'th.blur', audio_mode: 'th.audioSwap', window_mode: 'th.winMode', spark_mode: 'th.spark', window_frames: 'th.winFrames', window_overlap: 'th.winOverlap', steps: 'th.steps', seed: 'th.seed', keep_bg: 'th.keepBg', is_turnaround: 'th.turnaround', ref_mask: 'th.refMask', extra_args: 'th.extraArgs', crf: 'th.crf', pix_fmt: 'th.pixFmt', cuda_graph: 'th.cudaGraph', lora_mode: 'th.loraMode', lora2: 'th.lora2', lora2_strength: 'th.lora2Str', attn_quant: 'th.attnQuant', vae_enc_quant: 'th.vaeEnc', vae_dec_quant: 'th.vaeDec', ref_vlm_drop: 'th.refVlmDrop', use_codecopsd: 'th.codecopsd', prompt_neg: 'th.promptNeg', size: 'th.size', sampler: 'th.sampler', cfg: 'th.cfg', shift: 'th.shift', knots: 'th.knots', spark_tau: 'th.sparkTau', spark_warmup: 'th.sparkWarmup', spark_min_rows: 'th.sparkMinRows', step_cache: 'th.stepCache', step_cache_thresh: 'th.stepCacheThresh', expert_override: 'th.expert', out_name: 'th.outName' },
-};
-/* Enum-like params borrow the option text of the matching submit-form <select>,
-   so the value follows the active UI language automatically. */
-const TH_VALUE_SELECTS = {
-  image: { checkpoint: 'piCkpt', image_vae: 'piImgVae', text_encoder: 'piTextEnc', lora: 'piLora', aspect: 'pImgAspect', megapixels: 'pImgMp' },
-  video: { checkpoint: 'pvCkpt', dit_quant: 'pvDitQuant', attn_quant: 'pvAttnQuant', text_encoder: 'pvTextEnc', lora: 'pvLora', lora2: 'pvLora2', dwd_adapter: 'pvDwd', lora_mode: 'pvLoraMode', vae_enc_quant: 'pvVaeEnc', vae_dec_quant: 'pvVaeDec', aspect: 'pVidAspect', mp: 'pVidMp', seconds: 'pVidDurPreset', audio_mode: 'pVidAudio', window_mode: 'pvWinMode', window_blend: 'pvWinBlend', window_rope: 'pvWinRope', pix_fmt: 'pvPixFmt', cuda_graph: 'pvCudaGraph', ref_vlm_drop: 'pvRefVlmDrop', ref_cache: 'pvRefCache', sampler: 'pvSampler', step_cache: 'pvStepCache', spark_mode: 'pvSpark' },
-  swap: { checkpoint: 'psCkpt', lora: 'psLora', dit_quant: 'psDitQuant', text_encoder: 'psTextEnc', ref_tokens: 'psRefTokens', ref_cache: 'psRefCache', aspect: 'pSwapAspect', mp: 'pSwapMp', duration_mode: 'pSwapDur', guide_mp: 'psGuideMp', blur_mode: 'psBlur', audio_mode: 'psAudio', window_mode: 'psWinMode', spark_mode: 'psSpark', pix_fmt: 'psPixFmt', cuda_graph: 'psCudaGraph', char_type: 'pSwapCharType', prompt_style: 'pSwapStyle' },
-};
-
-function thParamLabel(kind, field) {
-  const key = (TH_FIELD_LABELS[kind] || {})[field];
-  return key && TH_LABELS[key] ? { key, zh: TH_LABELS[key][0] } : null;
-}
-
-/* ---- Param-table media preview (extension-driven, shared by table cells & hover popups) ---- */
-const TH_MEDIA_EXTS = {
-  image: ['png', 'jpg', 'jpeg', 'webp', 'gif'],
-  video: ['mp4', 'mov', 'webm'],
-  audio: ['mp3', 'wav', 'm4a', 'aac', 'flac'],
-};
-function thMediaKind(p) {
-  const m = String(p || '').toLowerCase().match(/\.([a-z0-9]+)$/);
-  const ext = m ? m[1] : '';
-  for (const k of Object.keys(TH_MEDIA_EXTS)) if (TH_MEDIA_EXTS[k].includes(ext)) return k;
-  return '';
-}
-function thPreviewUrl(p) {
-  const s = String(p || '').trim();
-  if (!s) return '';
-  const inOutputs = thUrlFromPath(s);
-  if (inOutputs) return inOutputs;
-  if (/^[A-Za-z]:[\\/]/.test(s) || s.startsWith('\\\\')) return '/api/previewfile?path=' + encodeURIComponent(s);
-  return '';
-}
-function thMediaCellHtml(p) {
-  const kind = thMediaKind(p);
-  if (!kind) return '';
-  const url = thPreviewUrl(p);
-  if (!url) return '';
-  const inner = kind === 'image'
-    ? `<img src="${esc(url)}" loading="lazy" alt="" />`
-    : `<span class="th-micon">${kind === 'video' ? '▶' : '🎵'}</span>`;
-  return `<span class="th-media" data-mk="${kind}" data-url="${esc(url)}" data-path="${esc(String(p))}">${inner}</span>`;
-}
-let thMediaPopEl = null;
-function thMediaPop() {
-  if (!thMediaPopEl) thMediaPopEl = document.getElementById('thMediaPop');
-  return thMediaPopEl;
-}
-function thShowMediaPop(cell, ev) {
-  const pop = thMediaPop();
-  if (!pop) return;
-  const kind = cell.dataset.mk, url = cell.dataset.url, path = cell.dataset.path || '';
-  let media = '';
-  if (kind === 'image') media = `<img src="${esc(url)}" alt="" />`;
-  else if (kind === 'video') media = `<video src="${esc(url)}" autoplay muted controls playsinline></video>`;
-  else media = `<audio src="${esc(url)}" controls autoplay></audio>`;
-  pop.innerHTML = `${media}<div class="tmp-path" data-i18n-skip><span>${esc(path)}</span>`
-    + `<button class="btn btn-sm" data-path="${esc(path)}" onclick="thCopyMediaPath(this)"><span data-i18n-key="复制路径">复制路径</span></button></div>`;
-  pop.classList.add('show');
-  thMoveMediaPop(ev);
-}
-function thMoveMediaPop(ev) {
-  const pop = thMediaPop();
-  if (!pop) return;
-  const off = 14;
-  let x = ev.clientX + off, y = ev.clientY + off;
-  if (x + pop.offsetWidth > window.innerWidth - 8) x = Math.max(8, ev.clientX - pop.offsetWidth - off);
-  if (y + pop.offsetHeight > window.innerHeight - 8) y = Math.max(8, ev.clientY - pop.offsetHeight - off);
-  pop.style.left = x + 'px';
-  pop.style.top = y + 'px';
-}
-function thHideMediaPop() {
-  const pop = thMediaPop();
-  if (!pop) return;
-  pop.classList.remove('show');
-  pop.innerHTML = '';
-}
-function thCopyMediaPath(btn) {
-  const p = btn.dataset.path || '';
-  const done = () => toast('已复制文件路径');
-  try {
-    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(p).then(done, done); return; }
-  } catch (e) { /* fall through to legacy copy */ }
-  const ta = document.createElement('textarea');
-  ta.value = p; ta.style.position = 'fixed'; ta.style.opacity = '0';
-  document.body.appendChild(ta); ta.select();
-  try { document.execCommand('copy'); } catch (e) { /* ignore */ }
-  ta.remove();
-  done();
-}
-(function bindThMediaHover() {
-  const host = document.getElementById('thDetail');
-  if (!host) return;
-  host.addEventListener('mouseover', ev => {
-    const cell = ev.target.closest && ev.target.closest('.th-media');
-    if (cell && !(cell.contains(ev.relatedTarget))) thShowMediaPop(cell, ev);
-  });
-  host.addEventListener('mousemove', ev => {
-    const pop = thMediaPop();
-    if (pop && pop.classList.contains('show') && ev.target.closest && ev.target.closest('.th-media')) thMoveMediaPop(ev);
-  });
-  host.addEventListener('mouseout', ev => {
-    const cell = ev.target.closest && ev.target.closest('.th-media');
-    if (cell && !(cell.contains(ev.relatedTarget))) thHideMediaPop();
-  });
-})();
-
-function thParamValueHtml(kind, field, v) {
-  if (Array.isArray(v)) return v.length ? `<span data-i18n-skip>${v.map(x => thMediaCellHtml(x) || esc(String(x))).join('<br>')}</span>` : '—';
-  if (v === null || v === undefined || v === '') return '—';
-  if (typeof v === 'boolean') return v ? '<span data-i18n-key="th.yes">是</span>' : '<span data-i18n-key="th.no">否</span>';
-  if (field === 'video_submode') {
-    const seg = document.querySelector(`#pVidSubSeg .seg-item[data-val="${CSS.escape(String(v))}"]`);
-    if (seg) return esc(seg.textContent.trim());
-    return `<span data-i18n-skip>${esc(String(v))}</span>`;
-  }
-  const selId = (TH_VALUE_SELECTS[kind] || {})[field];
-  const sel = selId ? document.getElementById(selId) : null;
-  if (sel) {
-    const opt = [...sel.options].find(o => o.value === String(v));
-    if (opt && opt.textContent.trim()) return esc(opt.textContent.trim());
-  }
-  const media = thMediaCellHtml(v);
-  if (media) return `<span data-i18n-skip>${media}</span>`;
-  return `<span data-i18n-skip>${esc(String(v))}</span>`;
-}
-
-function thFmtTime(iso) { return iso ? String(iso).replace('T', ' ').slice(5, 16) : '—'; }
-function thUrlFromPath(p) {
-  const s = String(p || '');
-  const m = s.match(/[\\/]outputs[\\/](.+)$/i);
-  return m ? '/outputs/' + m[1].replace(/\\/g, '/') : '';
-}
-function thBaseName(p) { return String(p || '').split(/[\\/]/).pop() || ''; }
-function thIsVideoName(p) { return /\.(mp4|mov|mkv|webm|avi)$/i.test(String(p || '')); }
-function thIsCancelable(s) { return s === 'pending' || s === 'running'; }
-function thIsDeletable(s) { return s !== 'running'; }
-
-function thDebounceLoad() {
-  clearTimeout(thLoadTimer);
-  thLoadTimer = setTimeout(loadTasks, 350);
-}
-
-async function loadTasks() {
-  try {
-    const kind = document.getElementById('thKind').value;
-    const status = document.getElementById('thStatus').value;
-    const search = encodeURIComponent(document.getElementById('thSearch').value.trim());
-    const data = await apiJson(`/api/tasks?kind=${encodeURIComponent(kind)}&status=${encodeURIComponent(status)}&search=${search}&limit=300`);
-    const rows = [];
-    if (data.active) rows.push(data.active);
-    (data.queue || []).forEach(q => rows.push(q));
-    (data.history || []).forEach(h => rows.push(h));
-    const visible = rows.filter(r => TH_VISIBLE_KINDS.includes(r.kind));
-    visible.sort((a, b) => String(b.submitted_at || '').localeCompare(String(a.submitted_at || '')));
-    thRows = visible;
-    renderThBadges(visible);
-    renderThList();
-    thUpdateBatchBar();
-    const cur = thRows.find(r => r.id === thCurId);
-    if (cur && thFull) {
-      ['status', 'progress_text', 'error', 'result_url', 'orig_url', 'finished_at', 'started_at', 'title'].forEach(k => { thFull[k] = cur[k]; });
-      renderThDetail(thFull);
-    } else if (cur) {
-      thSelect(cur.id);
-    } else if (thCurId) {
-      thCurId = '';
-      thFull = null;
-      renderThDetailEmpty();
-    } else {
-      renderThDetailEmpty();
-    }
-    document.getElementById('thTotal').textContent = `共 ${data.history_total} 条历史`;
-  } catch (e) {
-    document.getElementById('thRows').innerHTML = `<div class="sub" style="text-align:center;padding:16px;">加载任务列表失败：${esc(e.message)}</div>`;
-  }
-}
-
-function renderThBadges(rows) {
-  const n = s => rows.filter(x => x.status === s).length;
-  document.getElementById('thBadges').innerHTML = `
-    <span class="badge b-blue">▶ 执行 ${n('running')}</span>
-    <span class="badge b-amber">⏳ 等待 ${n('pending')}</span>
-    <span class="badge b-green">✓ 成功 ${n('success')}</span>
-    <span class="badge b-red">✕ 失败 ${n('failed')}</span>`;
-}
-
-function thRowThumb(r) {
-  if (r.status === 'pending') return '⏳';
-  if (r.status === 'running') return '<span style="color:var(--blue);font-weight:800;">▶</span>';
-  if (r.status === 'failed') return '<span style="color:var(--red);font-weight:800;">✕</span>';
-  if (r.status === 'cancelled') return '⏹';
-  if (r.result_url) {
-    return r.kind === 'image'
-      ? `<img src="${esc(r.result_url)}" loading="lazy" />`
-      : `<video src="${esc(r.result_url)}" muted preload="metadata"></video>`;
-  }
-  return '<span style="font-size:11px;">✓</span>';
-}
-
-function renderThList() {
-  const box = document.getElementById('thRows');
-  if (!thRows.length) {
-    box.innerHTML = '<div class="sub" style="text-align:center;padding:18px;">暂无任务记录，提交生成任务后会显示在这里</div>';
-    return;
-  }
-  box.innerHTML = thRows.map(r => {
-    const st = TH_STATUS[r.status] || [r.status, 'b-gray', '•'];
-    const kind = TH_KIND[r.kind] || '其它';
-    const prompt = (r.prompt || '').slice(0, 55);
-    return `
-    <div class="th-row ${r.id === thCurId ? 'on' : ''}" onclick="thSelect('${esc(r.id)}')">
-      <input type="checkbox" ${thSel.has(r.id) ? 'checked' : ''} onclick="event.stopPropagation()" onchange="thToggle('${esc(r.id)}', this.checked)" />
-      <div class="th-thumb">${thRowThumb(r)}</div>
-      <div class="th-main">
-        <div class="th-line1">
-          <span class="badge b-gray">${kind}</span>
-          <span class="badge ${st[1]}">${st[0]}</span>
-          <span class="th-title">${esc(r.title)}</span>
-        </div>
-        ${prompt ? `<div class="th-prompt sub" data-i18n-skip>${esc(prompt)}${(r.prompt || '').length > 55 ? '…' : ''}</div>` : ''}
-        ${r.status === 'running' && r.progress_text ? `<div class="th-prog sub mono" data-i18n-skip>${esc(r.progress_text)}</div>` : ''}
-        ${r.status === 'failed' && r.error ? `<div class="sub" style="color:var(--red);" data-i18n-skip>${esc(r.error.slice(0, 60))}</div>` : ''}
-        <div class="th-time sub mono">${thFmtTime(r.submitted_at)}${r.finished_at ? ' → ' + thFmtTime(r.finished_at) : ''}</div>
-      </div>
-    </div>`;
-  }).join('');
-}
-
-function thToggle(id, on) {
-  if (on) thSel.add(id); else thSel.delete(id);
-  thUpdateBatchBar();
-}
-function thToggleAll(group, on) {
-  thRows.forEach(r => {
-    const ok = group === 'cancel' ? thIsCancelable(r.status) : thIsDeletable(r.status);
-    if (ok) { if (on) thSel.add(r.id); else thSel.delete(r.id); }
-  });
-  renderThList();
-  thUpdateBatchBar();
-}
-function thClearSelection() {
-  thSel.clear();
-  document.getElementById('thAllCancel').checked = false;
-  document.getElementById('thAllDelete').checked = false;
-  renderThList();
-  thUpdateBatchBar();
-}
-function thUpdateBatchBar() {
-  const bar = document.getElementById('thBatchBar');
-  bar.classList.toggle('hidden', thSel.size === 0);
-  document.getElementById('thBatchCount').textContent = `已选 ${thSel.size} 条`;
-}
-async function thBatchCancel() {
-  const ids = thRows.filter(r => thSel.has(r.id) && thIsCancelable(r.status)).map(r => r.id);
-  if (!ids.length) return toast('所选任务没有可取消项');
-  try {
-    const res = await apiJson('/api/tasks/cancel_many', { method: 'POST', body: JSON.stringify({ ids }) });
-    toast(`批量取消完成：移除 ${res.summary.removed}，停止中 ${res.summary.active_requested}`);
-    thClearSelection();
-    await loadTasks();
-  } catch (e) { toast(e.message); }
-}
-async function thBatchDelete() {
-  const ids = thRows.filter(r => thSel.has(r.id) && thIsDeletable(r.status)).map(r => r.id);
-  if (!ids.length) return toast('所选任务没有可删除项');
-  if (!confirm(`确定删除所选 ${ids.length} 条任务记录？`)) return;
-  try {
-    const res = await apiJson('/api/tasks/history/delete_many', { method: 'POST', body: JSON.stringify({ ids }) });
-    toast(`已删除 ${res.deleted.length} 条`);
-    thClearSelection();
-    if (ids.includes(thCurId)) { thCurId = ''; thFull = null; renderThDetailEmpty(); }
-    await loadTasks();
-  } catch (e) { toast(e.message); }
-}
-
-async function thSelect(id) {
-  thCurId = id;
-  renderThList();
-  try {
-    const data = await apiJson('/api/tasks/' + encodeURIComponent(id));
-    thFull = data.task;
-    renderThDetail(thFull);
-  } catch (e) { toast(e.message); }
-}
-
-function renderThDetailEmpty() {
-  document.getElementById('thDetail').innerHTML = `
-    <div style="display:flex;flex-direction:column;align-items:center;justify-content:center;gap:8px;flex:1;color:var(--ink-3);">
-      <div style="font-size:30px;">🧾</div>
-      <div style="font-weight:700;color:var(--ink-2);">任务详情</div>
-      <div class="sub">点击左侧任务行查看完整参数、结果与重跑操作</div>
-    </div>`;
-}
-
-function renderThDetail(r) {
-  const st = TH_STATUS[r.status] || [r.status, 'b-gray', '•'];
-  const kind = TH_KIND[r.kind] || '其它';
-  let media = '';
-  if (r.result_url) {
-    if (r.kind === 'image') {
-      media = `<img src="${esc(r.result_url)}" style="max-width:100%;max-height:440px;border-radius:10px;border:1px solid var(--line);" />`;
-    } else if (r.kind === 'swap' && r.orig_url) {
-      media = `<div class="compare-split">
-        <div><div class="th-cap">原片</div><video src="${esc(r.orig_url)}" controls muted style="width:100%;border-radius:10px;"></video></div>
-        <div><div class="th-cap">换人成片</div><video src="${esc(r.result_url)}" controls style="width:100%;border-radius:10px;"></video></div>
-      </div>`;
-    } else {
-      media = `<video src="${esc(r.result_url)}" controls style="width:100%;max-height:440px;border-radius:10px;border:1px solid var(--line);"></video>`;
-    }
-  }
-  const params = r.params || {};
-  const skipKeys = new Set(['prompt', 'custom_prompt', 'role_desc']);
-  const order = TH_FIELD_ORDER[r.kind] || [];
-  const fields = Object.keys(params).filter(k => !skipKeys.has(k));
-  const listed = fields.filter(k => order.includes(k)).sort((a, b) => order.indexOf(a) - order.indexOf(b));
-  const rowsHtml = [...listed, ...fields.filter(k => !order.includes(k))].map(k => {
-    const label = thParamLabel(r.kind, k);
-    const labelAttr = label ? 'data-i18n-key="' + label.key + '"' : 'data-i18n-skip';
-    const labelHtml = `<td class="mono" ${labelAttr}>${esc(label ? label.zh : k)}</td>`;
-    return `<tr>${labelHtml}<td>${thParamValueHtml(r.kind, k, params[k])}</td></tr>`;
-  }).join('');
-  const actions = [];
-  if (['success', 'failed', 'cancelled'].includes(r.status) && ['image', 'video', 'swap'].includes(r.kind)) {
-    actions.push(`<button class="btn btn-sm btn-blue" onclick="thOpenRetry('${esc(r.id)}')">🔁 修改并重跑</button>`);
-  }
-  if (thIsCancelable(r.status)) actions.push(`<button class="btn btn-sm btn-red" onclick="thCancelOne('${esc(r.id)}')">⏹ 取消</button>`);
-  if (thIsDeletable(r.status)) actions.push(`<button class="btn btn-sm btn-red" onclick="thDeleteOne('${esc(r.id)}')">🗑 删除</button>`);
-  const download = r.result_url ? `<a class="btn btn-sm" href="${esc(r.result_url)}" download>下载结果</a>` : '';
-  document.getElementById('thDetail').innerHTML = `
-    <div class="step-hd" style="margin-bottom:0;">
-      <div class="step-t" style="min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;">${esc(r.title)}</div>
-      <span class="badge b-gray">${kind}</span>
-      <span class="badge ${st[1]}">${st[0]}</span>
-      ${download}
-    </div>
-    <div class="sub mono">提交 ${thFmtTime(r.submitted_at)} · 开始 ${thFmtTime(r.started_at)} · 结束 ${thFmtTime(r.finished_at)}</div>
-    ${r.progress_text ? `<div class="th-prog sub mono" data-i18n-skip>${esc(r.progress_text)}</div>` : ''}
-    ${media}
-    ${r.error ? `<div class="th-err" data-i18n-skip>${esc(r.error)}</div>` : ''}
-    ${r.prompt ? `<details class="fold" style="padding:8px 12px;"${thPromptOpen ? ' open' : ''} ontoggle="thPromptOpen=this.open"><summary>提示词</summary><div class="th-promptbox" data-i18n-skip style="margin-top:8px;">${esc(r.prompt)}</div></details>` : ''}
-    ${actions.length ? `<div class="th-actions" style="margin-top:10px;">${actions.join('')}</div>` : ''}
-    ${rowsHtml ? `<details class="fold" style="padding:8px 12px;margin-top:10px;"${thParamsOpen ? ' open' : ''} ontoggle="thParamsOpen=this.open"><summary>完整参数 (${fields.length})</summary>
-      <table class="th-kv" style="margin-top:8px;">${rowsHtml}</table></details>` : ''}`;
-}
-
-async function thCancelOne(id) {
-  try {
-    const res = await apiJson('/api/tasks/' + encodeURIComponent(id) + '/cancel', { method: 'POST' });
-    toast(res.result === 'active_requested' ? '正在停止执行中的任务...' : res.result === 'removed' ? '已从队列移除' : '任务已结束');
-    await loadTasks();
-  } catch (e) { toast(e.message); }
-}
-async function thDeleteOne(id) {
-  if (!confirm('确定删除该任务记录？')) return;
-  try {
-    await apiJson('/api/tasks/history/' + encodeURIComponent(id), { method: 'DELETE' });
-    toast('已删除');
-    if (thCurId === id) { thCurId = ''; thFull = null; renderThDetailEmpty(); }
-    thSel.delete(id);
-    await loadTasks();
-  } catch (e) { toast(e.message); }
-}
-function thOpenRetry(id) {
-  thRetryId = id;
-  openModal('thRetryModal');
-}
-async function thRetryDirect() {
-  closeModal('thRetryModal');
-  try {
-    const res = await apiJson('/api/tasks/' + encodeURIComponent(thRetryId) + '/retry', { method: 'POST', body: JSON.stringify({}) });
-    toast('已按原参数重新入队');
-    startTaskWatch();
-    await loadTasks();
-    return res;
-  } catch (e) { toast(e.message); }
-}
-async function thRetryPrefill() {
-  closeModal('thRetryModal');
-  try {
-    const data = await apiJson('/api/tasks/' + encodeURIComponent(thRetryId));
-    const t = data.task;
-    if (!['image', 'video', 'swap'].includes(t.kind)) return toast('该任务不支持回填');
-    preFillFormFromParams(t.kind, t.params || {});
-    // 回填后切到对应工作台并滚动到表单区域，避免停留在任务历史视图。
-    setTask(t.kind);
-    document.getElementById(mode === 'pro' ? 'proView' : 'beginnerView')
-      .scrollIntoView({ behavior: 'smooth', block: 'start' });
-  } catch (e) { toast(e.message); }
-}
-async function clearHistory() {
-  if (!confirm('确定清空全部任务历史？该操作不可恢复。')) return;
-  try {
-    const res = await apiJson('/api/tasks/history/clear', { method: 'POST', body: JSON.stringify({ confirm: true }) });
-    toast(`已清空 ${res.removed} 条历史`);
-    thCurId = '';
-    renderThDetailEmpty();
-    await loadTasks();
-  } catch (e) { toast(e.message); }
-}
-
-function preFillFormFromParams(kind, params) {
-  const setIfOpt = (id, val, fb) => {
-    const el = document.getElementById(id);
-    if (!el || val == null) return;
-    el.value = [...(el.options || [])].some(o => o.value === val) ? val : (fb ?? el.value);
-  };
-  const setVal = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.value = val; };
-  const setChk = (id, val) => { const el = document.getElementById(id); if (el && val != null) el.checked = !!val; };
-  if (kind === 'image') {
-    if (params.prompt != null) syncImgField('prompt', params.prompt);
-    if (params.aspect) syncImgField('aspect', params.aspect);
-    if (params.megapixels) syncImgField('mp', params.megapixels);
-    if (params.lora != null) syncImgField('lora', params.lora);
-    if (params.lora_strength != null) syncImgField('loraStr', params.lora_strength);
-    setIfOpt('piCkpt', params.checkpoint || 'auto', 'auto');
-    setIfOpt('piImgVae', params.image_vae || 'auto', 'auto');
-    setIfOpt('piTextEnc', params.text_encoder, '');
-    refreshCompatibilitySelects();
-    setChk('piKeepRaw', params.keep_raw_prompt);
-    setVal('piSteps', params.steps); setVal('piCfg', params.cfg); setVal('piSeed', params.seed); setVal('piExtra', params.extra_args);
-    syncImgField('outName', params.out_name || '');
-    state.image.refs = (params.ref_images || []).filter(Boolean).slice(0, 9).map(p => ({ path: p, url: thUrlFromPath(p), name: thBaseName(p) }));
-    renderImgRefList();
-  } else if (kind === 'video') {
-    if (params.video_submode) setVidSubmode(params.video_submode);
-    if (params.prompt != null) syncVidField('prompt', params.prompt);
-    if (params.aspect) syncVidField('aspect', params.aspect);
-    if (params.mp) syncVidField('mp', params.mp);
-    if (params.seconds != null) {
-      const s = String(params.seconds);
-      if (['2.5', '3', '5', '10', '15', '20', '30', '45', '60', '90', '120'].includes(s)) onVidDurPreset('p', s);
-      else { onVidDurPreset('p', 'custom'); syncVidField('seconds', params.seconds); }
-    }
-    if (params.audio_mode) syncVidField('audio', params.audio_mode);
-    if (params.lora != null) syncVidField('lora', params.lora, { skipAlign: true });
-    if (params.lora_strength != null) syncVidField('loraStr', params.lora_strength);
-    setIfOpt('pvCkpt', params.checkpoint || 'auto', 'auto');
-    setIfOpt('pvDitQuant', params.dit_quant || 'auto', 'auto');
-    setIfOpt('pvAttnQuant', params.attn_quant || 'auto', 'auto');
-    setIfOpt('pvVaeEnc', params.vae_enc_quant || 'auto', 'auto');
-    setIfOpt('pvVaeDec', params.vae_dec_quant || 'auto', 'auto');
-    setIfOpt('pvCudaGraph', params.cuda_graph || 'auto', 'auto');
-    setIfOpt('pvRefVlmDrop', params.ref_vlm_drop || 'auto', 'auto');
-    setIfOpt('pvRefCache', params.ref_cache || 'off', 'off');
-    setIfOpt('pvTextEnc', params.text_encoder, '');
-    setIfOpt('pvLoraMode', params.lora_mode || 'auto', 'auto');
-    setIfOpt('pvLora2', params.lora2 || '', '');
-    setVal('pvLora2Str', params.lora2_strength);
-    setIfOpt('pvDwd', params.dwd_adapter || '', '');
-    refreshCompatibilitySelects();
-    setChk('pvKeepRaw', params.keep_raw_prompt);
-    setVal('pvNeg', params.prompt_neg);
-    document.getElementById('pvNegWrap')?.classList.toggle('hidden', !(Number(params.cfg || 1) > 1 && (params.prompt_neg || '').trim()));
-    setIfOpt('pvSampler', params.sampler || 'auto', 'auto');
-    setVal('pvSteps', params.knots ? 0 : (params.steps ?? 0));
-    setVal('pvKnots', params.knots || ''); setVal('pvShift', params.shift || ''); setVal('pvCfg', params.cfg ?? 1.0);
-    setIfOpt('pvSpark', params.spark_mode || 'auto', 'auto');
-    setVal('pvTau', params.spark_tau ?? ''); setVal('pvWarm', params.spark_warmup ?? ''); setVal('pvMinRows', params.spark_min_rows ?? '');
-    setIfOpt('pvStepCache', params.step_cache || 'off', 'off');
-    const wm = params.window_mode || 'auto';
-    setIfOpt('pvWinMode', wm, 'auto');
-    document.getElementById('pvWinManualRow')?.classList.toggle('hidden', wm !== 'manual');
-    setVal('pvWinF', params.window_frames); setVal('pvWinO', params.window_overlap);
-    setIfOpt('pvWinBlend', params.window_blend || 'auto', 'auto');
-    setIfOpt('pvWinRope', params.window_rope || 'local', 'local');
-    setVal('pvCrf', params.crf); setIfOpt('pvPixFmt', params.pix_fmt || 'yuv420p', 'yuv420p');
-    setVal('pvSeed', params.seed); setVal('pvExtra', params.extra_args);
-    syncVidField('outName', params.out_name || '');
-    state.video.singlePath = params.ref_image || '';
-    state.video.singleUrl = thUrlFromPath(params.ref_image);
-    state.video.singleName = thBaseName(params.ref_image);
-    state.video.firstPath = params.first_frame || '';
-    state.video.firstUrl = thUrlFromPath(params.first_frame);
-    state.video.firstName = thBaseName(params.first_frame);
-    state.video.lastPath = params.last_frame || '';
-    state.video.lastUrl = thUrlFromPath(params.last_frame);
-    state.video.lastName = thBaseName(params.last_frame);
-    state.video.audioPath = params.audio_file || '';
-    state.video.audioName = thBaseName(params.audio_file);
-    state.video.multiItems = (params.ref_items || []).filter(Boolean).map(p => ({
-      path: p, url: thUrlFromPath(p), name: thBaseName(p),
-      media_type: thIsVideoName(p) ? 'video' : /\.(wav|mp3|m4a|flac|ogg)$/i.test(p) ? 'audio' : 'image',
-    }));
-    renderVidDrops();
-    renderVidMultiList();
-    activeRecipeId = '';
-    state.video.proCustomized = true;
-    renderRecipePills();
-    updateBeginnerSyncBanner();
-    drawSig();
-  } else if (kind === 'swap') {
-    if (params.swap_engine) setSwapEngine(params.swap_engine, { preserveCkpt: true, preserveMp: true, silent: true });
-    if (params.role_desc != null) syncSwapField('role', params.role_desc);
-    if (params.target_desc != null) syncSwapField('target', params.target_desc);
-    if (params.char_type) setSwapCharType(params.char_type);
-    if (params.aspect) syncSwapField('aspect', params.aspect);
-    if (params.mp) syncSwapField('mp', params.mp);
-    if (params.duration_mode) syncSwapField('dur', params.duration_mode);
-    if (params.start_sec != null) syncSwapField('start', params.start_sec);
-    if (params.lora != null) syncSwapField('lora', params.lora);
-    if (params.lora_strength != null) syncSwapField('loraStr', params.lora_strength);
-    if (params.is_turnaround != null) syncSwapField('turn', params.is_turnaround);
-    if (params.custom_prompt != null) { state.swap.customPrompt = params.custom_prompt; setVal('pSwapCustomPrompt', params.custom_prompt); }
-    setIfOpt('pSwapStyle', params.prompt_style || 'concise', 'concise');
-    setIfOpt('psCkpt', params.checkpoint || 'auto', 'auto');
-    setIfOpt('psDitQuant', params.dit_quant || 'auto', 'auto');
-    setIfOpt('psTextEnc', params.text_encoder, '');
-    setIfOpt('psRefTokens', params.ref_tokens || 'full', 'full');
-    setIfOpt('psGuideMp', params.guide_mp || 'auto', 'auto');
-    setIfOpt('psBlur', params.blur_mode || 'none', 'none');
-    setIfOpt('psAudio', params.audio_mode || 'auto', 'auto');
-    setIfOpt('psCudaGraph', params.cuda_graph || 'auto', 'auto');
-    setIfOpt('psPixFmt', params.pix_fmt || 'yuv420p', 'yuv420p');
-    setIfOpt('psRefCache', params.ref_cache || 'off', 'off');
-    if (params.pins != null) syncSwapField('pins', params.pins);
-    if (params.keyframe_until != null) syncSwapField('keyframeUntil', params.keyframe_until);
-    refreshCompatibilitySelects();
-    setChk('psKeepBg', params.keep_bg);
-    setVal('psSteps', params.steps); setVal('psSeed', params.seed); setVal('psCrf', params.crf); setVal('psExtra', params.extra_args);
-    syncSwapField('outName', params.out_name || '');
-    const swm = params.window_mode || 'auto';
-    setIfOpt('psWinMode', swm, 'auto');
-    document.getElementById('psWinManualRow')?.classList.toggle('hidden', swm !== 'manual');
-    setVal('psWinF', params.window_frames); setVal('psWinO', params.window_overlap);
-    setIfOpt('psSpark', params.spark_mode || 'auto', 'auto');
-    state.swap.rolePath = params.role_image || '';
-    state.swap.roleUrl = thUrlFromPath(params.role_image);
-    state.swap.roleName = thBaseName(params.role_image);
-    state.swap.vidPath = params.guide_video || '';
-    state.swap.vidUrl = thUrlFromPath(params.guide_video);
-    state.swap.vidName = thBaseName(params.guide_video);
-    state.swap.extraRefs = (params.extra_ref_images || []).filter(Boolean).slice(0, 6).map(p => ({ path: p, url: thUrlFromPath(p), name: thBaseName(p) }));
-    state.swap.maskPath = params.ref_mask || '';
-    state.swap.maskName = thBaseName(params.ref_mask);
-    renderSwapDrops();
-    renderSwapExtraList();
-    updateSwapCustomPreview();
-  }
-  setTask(kind);
-  refreshOom();
-  updateCli();
-  schedulePreview(true);
-  toast('参数已回填到工作台，修改后可重新提交');
-}
-
-renderThDetailEmpty();
 
 /* ================= AUTO UPDATE & TELA COMPATIBILITY ================= */
 let updateInfo = null;

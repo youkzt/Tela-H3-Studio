@@ -6,6 +6,14 @@
 
 ---
 
+## v0.3.9 (2026-12-06)
+
+- **任务中心双列表（批量任务队列 + 持久化历史）、多策略连跑抽卡与自定义输出路径**：新增独立模块 `studio/task_queue.py` 与顶栏右侧滑出式「任务中心」抽屉，清晰拆分为**批量任务队列**（单 GPU 串行排单、上移/下移、暂停/恢复后续排队、停止当前、清空待跑、`+ 加入队列`、`×1~×10` 连跑配合**随机抽卡 / 递增种子 / 固定同种子**三种策略，以及安全清洗的 `out_name` 自定义子目录文件名与重名 `_1/_2` 顺延）和**历史任务列表**（原子落盘 `studio_task_history.json` 最多 500 条，支持筛选搜索、一键重跑、统一回填工作台修改与批量删除/清空）；系统维护任务与创作渲染严格互斥，`studio_task_history.json` 已加入 `.gitignore`、自动更新保护白名单与打包防泄漏检查。
+- **一键「尾帧 → 续拍首帧」（[Issue #6](https://github.com/panxxpan/Tela-H3-Studio/issues/6)）**：新增 `POST /api/extract-last-frame`（严格限定 `outputs/videos` 与 `outputs/swaps` 目录，两级 FFmpeg `-sseof -1.0` + `reverse` 精准抽取严格最后一帧并存为纯 ASCII PNG），在视频舞台、换人对比舞台及历史任务视频行均提供快捷按钮，一键填入下一段视频的起始首帧图（兼容单图与 FL2VA 模式）。
+- **默认关闭、强鉴权隔离的独立局域网 MCP 算力服务（`studio/mcp_server.py`）**：WebUI 始终锁死本机 `127.0.0.1`，在「设置」中按需开启独立端口（默认 `17890`，零新增三方依赖）的标准 MCP Streamable HTTP 服务（`POST /mcp` JSON-RPC 2.0），强制 256-bit Bearer Token 鉴权与不停服实时轮换、抗 DNS 重绑定 Host/Origin 校验（兼容 RFC1918 私网与 Tailscale `100.64.0.0/10`）、仅暴露 10 个受控算力工具（彻底禁用设置、API Key、更新、`extra_args` 与任意本地磁盘路径）、提供鉴权产物下载 `/artifacts/...`、按需单端口 `LocalSubnet` 防火墙放行按钮及一键复制 MCP 客户端接入配置 JSON。
+
+---
+
 ## v0.3.8 (2026-12-06)
 
 - **修复 Windows `\r\n` 吞日志与 Viggle Remake 运行无日志问题**：彻底修复 `TelaHudParser` 在 Windows 下因 `\r\n` 换行导致吞掉全部 `tela.exe` 普通日志并将 HUD 行清空的致命问题；新增去重阶段/步数里程碑日志（`[Tela] loading / encode / step / decode / done`）同步写入日志框与 `outputs/latest_debug.log`，收到实时状态条时自动展开日志面板（Viggle 加载模型与 6 步采样全程可见），并将 SSE 历史回放限制为最近 450 行避免挤掉 HUD 预览。

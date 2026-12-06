@@ -1,14 +1,14 @@
-# Tela Studio v0.3.8
+# Tela Studio v0.3.9
 
 [![多语言支持 / Language Support: English · 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#多语言支持--language-support)
-[![Release: v0.3.8](https://img.shields.io/badge/Release-v0.3.8-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Release: v0.3.9](https://img.shields.io/badge/Release-v0.3.9-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
 [![最佳兼容引擎: tela v0.4.23](https://img.shields.io/badge/Best%20Engine-tela%20v0.4.23-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 [English](./README.md) | **简体中文** | [完整更新日志](./CHANGELOG.zh-CN.md)
 
 Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。`tela` 是在本机用 MiniMax-H3（Ref2VA / FL2VA / H3-Image）与 Viggle Remake 系列模型生成视频、人物替换、视频编辑与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，提供**新手模式**与**专业模式**双工作区、**中英文双语一键切换**以及**多显卡设备选择（`--device`）**。
 
-![Tela Studio v0.3.8 主界面](./docs/screenshots/tela-studio-main.png)
+![Tela Studio v0.3.9 主界面](./docs/screenshots/tela-studio-main.png)
 
 > 本仓库仅包含界面层代码：`studio/` 文件夹、`启动Tela创作中台.bat`、双语词典与构建工具。`tela` 主程序、CUDA 运行库和模型权重都不在里面，请按下方步骤准备。本项目为非官方独立作品，与 Sfumato AI 无隶属关系。
 
@@ -23,13 +23,13 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 - 语言切换仅影响界面显示，模型标识、用户提示词、CLI 参数和推理载荷保持完全一致。
 - 了解本地化架构、上游更新后的翻译审计流程及添加新语言的方法，请参阅[本地化文档](./docs/I18N.md)。
 
-## 最新更新（v0.3.8）
+## 最新更新（v0.3.9）
 
-- **修复 Windows `\r\n` 吞日志与 Viggle Remake 运行无日志**：修复 `TelaHudParser` 在 Windows 下吞掉 `tela.exe` 普通日志与清空 HUD 行的致命问题，补齐去重 `[Tela]` 阶段/步数进度日志与状态条自动展开，Viggle 加载与采样全程可见。
-- **新增可折叠「提示词复用」面板（临时 + 永久保存）**：视频、换人/Viggle 编辑、生图提示词框下方新增紧凑可展开列表，支持一键填入；本轮写过的提示词自动临时暂存（未单独保存下次启动自动清空），点击保存后永久留存至 `studio_prompts.json`。
-- **恢复「复制日志」、消除双收起按钮冲突并补齐全面巡检修复**：恢复任务横幅「复制日志」、将第二个收起改为「关闭提示条」并在舞台旁新增「运行日志」随时回看，同时修复新手 Viggle `@` 补全、分品类画廊保底（各 24 条）、FL2VA 清除按钮与完整参数复用。
+- **任务中心双列表（批量任务队列 + 历史任务）、连跑抽卡与自定义输出路径**：顶栏新增「任务队列」抽屉入口，清晰分离「批量任务（执行中/排队中、上移下移、暂停恢复排队、`+ 加入队列`、`×1~×10` 随机抽卡 / 递增种子 / 固定同种子、自定义子目录文件名）」与「历史任务（持久化 `studio_task_history.json`、筛选搜索、一键重跑、参数回填、批量删除）」，并与系统下载/更新任务严格互斥隔离。
+- **一键「尾帧 → 续拍首帧」（[Issue #6](https://github.com/panxxpan/Tela-H3-Studio/issues/6)）**：在视频舞台、换人对比舞台及历史任务视频行新增尾帧提取按钮，通过两级 FFmpeg 尾段反转精准抽取最后一帧并直接填入下一段视频首帧（兼容单图与 FL2VA 首尾帧模式）。
+- **默认关闭、强鉴权隔离的独立局域网 MCP 算力服务**：WebUI 始终锁死本机 `127.0.0.1`，在「设置」中按需开启独立端口（默认 `17890`）MCP 服务供局域网 AI Agent 远程调算力，强制 256-bit Bearer Token 鉴权、抗 DNS 重绑定 Host/Origin 校验、仅开放 10 个受控渲染/队列/尾帧/产物工具（彻底屏蔽设置、API Key、更新、`extra_args` 与任意本地路径）并支持一键复制客户端配置 JSON 与单端口防火墙放行。
 
-> 更多历史更新（含 `v0.3.7` 真彩色预览 HUD 与 `@` 补全、`v0.3.6` 安全自动更新、`v0.3.5` Viggle Remake 等）：请查看 **[CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)**（[English Changelog](./CHANGELOG.md)）。
+> 更多历史更新（含 `v0.3.8` Windows `\r\n` / Viggle 实时日志与提示词复用、`v0.3.7` 真彩色预览 HUD 与 `@` 补全、`v0.3.6` 安全自动更新等）：请查看 **[CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)**（[English Changelog](./CHANGELOG.md)）。
 
 ## 需要准备什么
 
@@ -42,7 +42,7 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.3.8.zip`（或点 Code → Download ZIP）并解压。
+1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.3.9.zip`（或点 Code → Download ZIP）并解压。
 2. 把 `studio/` 文件夹、`run_tela.py` 和 `启动Tela创作中台.bat` 放进 `tela` 解压目录，与 `bin` 同级：
 
    ```text

@@ -47,6 +47,8 @@ REQUIRED_IN_ZIP = (
     "启动Tela创作中台.bat",
     "studio/__init__.py",
     "studio/app.py",
+    "studio/task_queue.py",
+    "studio/mcp_server.py",
     "studio/updater.py",
     "studio/i18n.py",
     "studio/model_registry.py",
@@ -147,7 +149,7 @@ def build_zip(root: Path, output_path: Path | None = None) -> Path:
                 name.startswith(("bin/", "outputs/", ".git/"))
                 or "__pycache__" in name
                 or name.endswith((".zip", ".pyc"))
-                or name in ("studio_config.json", "studio_recipes.json", "studio_prompts.json")
+                or name in ("studio_config.json", "studio_recipes.json", "studio_prompts.json", "studio_task_history.json")
             ):
                 raise RuntimeError(f"Forbidden runtime file leaked into release archive: {name}")
 
