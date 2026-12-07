@@ -1,11 +1,12 @@
 # -*- coding: utf-8 -*-
-"""Tela Studio v0.3.8 — Visual Workbench & Production Backend for sfumato-ai/tela."""
+"""Tela Studio v0.4.1 — Visual Workbench & Production Backend for sfumato-ai/tela v0.5.1 (abi v4)."""
 
 from __future__ import annotations
 
 import asyncio
 import base64
 from collections import deque
+import ctypes
 import datetime
 import importlib
 import io
@@ -29,8 +30,9 @@ from typing import Any
 from urllib.parse import urlparse
 import uuid
 import webbrowser
+import zipfile
 
-from fastapi import FastAPI, File, HTTPException, Request, UploadFile
+from fastapi import Body, FastAPI, File, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -86,9 +88,9 @@ from studio.mcp_server import (
     resolve_opaque_media_id,
 )
 
-STUDIO_VERSION = "0.3.9"
-RECOMMENDED_TELA_VERSION = "0.4.21"
-BEST_TELA_VERSION = "0.4.23"
+STUDIO_VERSION = "0.4.1"
+RECOMMENDED_TELA_VERSION = "0.5.1"
+BEST_TELA_VERSION = "0.5.1"
 _UVICORN_SERVER: Any = None
 _EXIT_CODE_OVERRIDE: int = 0
 STUDIO_DIR = Path(__file__).resolve().parent
@@ -316,7 +318,10 @@ def load_config() -> dict[str, Any]:
         "vram_policy": "auto",  # auto | quality | speed | low_vram
         "vram_budget_mode": "recommended",  # recommended | low | high | custom
         "vram_budget_custom_gb": 0.0,
-        "text_int4": False,
+        "text_quant": "auto",  # auto | int8 | int4 | w4a8 | nvfp4 | nvfp4a8
+        "text_int4": False,  # Legacy compat synced with text_quant == "int4"
+        "gpu_limit": 0,  # 0=off, or 10..100 for --gpu-limit <N>%
+        "comfyui_fallback": True,  # Read-only $COMFYUI_MODELS fallback discovery
         "llm_api_base": "",
         "llm_api_key": "",
         "llm_model": "deepseek-chat",
@@ -333,9 +338,62 @@ def load_config() -> dict[str, Any]:
             saved = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
                 cfg.update(saved)
+                if "text_quant" not in saved and saved.get("text_int4"):
+                    cfg["text_quant"] = "int4"
         except Exception:
             pass
+    cfg["text_quant"] = _normalize_text_quant(str(cfg.get("text_quant") or "auto"))
+    cfg["text_int4"] = cfg["text_quant"] == "int4"
+    cfg["gpu_limit"] = _normalize_gpu_limit(cfg.get("gpu_limit"))
+    cfg["comfyui_fallback"] = bool(cfg.get("comfyui_fallback", True))
     return cfg
+
+
+def _normalize_text_quant(raw: str) -> str:
+    val = (raw or "auto").strip().lower()
+    return val if val in ("auto", "int8", "int4", "w4a8", "nvfp4", "nvfp4a8") else "auto"
+
+
+def _normalize_gpu_limit(raw: Any) -> int:
+    try:
+        val = int(raw or 0)
+    except (TypeError, ValueError):
+        return 0
+    if val <= 0:
+        return 0
+    return max(10, min(100, val))
+
+
+def _tela_runtime_env(cfg: dict[str, Any]) -> dict[str, str]:
+    """Builds subprocess environment variables for tela CLI calls respecting ComfyUI fallback preference."""
+    env: dict[str, str] = {
+        "TELA_PREVIEW_PROTO": "ansi",
+        "TERM": "xterm-256color",
+        "NO_COLOR": "",
+    }
+    if not bool(cfg.get("comfyui_fallback", True)):
+        env["COMFYUI_MODELS"] = "off"
+    else:
+        env["COMFYUI_MODELS"] = ""
+    return env
+
+
+def _fallback_model_roots(cfg: dict[str, Any], doc: dict[str, Any] | None = None) -> list[Path]:
+    """Extracts verified read-only fallback model roots reported by `tela doctor --json`."""
+    if not bool(cfg.get("comfyui_fallback", True)) or not isinstance(doc, dict):
+        return []
+    out: list[Path] = []
+    for item in doc.get("models_roots") or []:
+        if not isinstance(item, dict):
+            continue
+        if not item.get("exists") or item.get("source") == "tela":
+            continue
+        raw_p = str(item.get("path") or "").strip()
+        if raw_p:
+            p = Path(raw_p)
+            if p.is_dir():
+                out.append(p)
+    return out
 
 
 def save_config(cfg: dict[str, Any]) -> None:
@@ -504,6 +562,151 @@ def set_persistent_env_models(models_dir: str) -> None:
             pass
 
 
+def _normalize_win_path_entry(raw: str) -> str:
+    txt = os.path.expandvars((raw or "").strip().strip('"')).rstrip("\\/")
+    if not txt:
+        return ""
+    try:
+        return os.path.normcase(os.path.normpath(txt))
+    except Exception:
+        return txt.lower()
+
+
+def _is_dir_in_windows_user_path(directory: str | Path) -> bool:
+    if os.name != "nt":
+        return True
+    target = _normalize_win_path_entry(str(directory))
+    if not target:
+        return False
+    try:
+        import winreg  # type: ignore
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
+            val, _ = winreg.QueryValueEx(key, "Path")
+            entries = [_normalize_win_path_entry(p) for p in str(val).split(";") if p.strip()]
+            return target in entries
+    except OSError:
+        return False
+
+
+def add_dir_to_persistent_windows_path(directory: str | Path) -> bool:
+    """Ensure *directory* is registered in persistent HKCU\\Environment\\Path and current process PATH."""
+    dir_str = str(Path(directory))
+    if not dir_str:
+        return False
+
+    cur_parts = [p for p in os.environ.get("PATH", "").split(os.pathsep) if p.strip()]
+    target_norm = _normalize_win_path_entry(dir_str)
+    if target_norm not in {_normalize_win_path_entry(p) for p in cur_parts}:
+        os.environ["PATH"] = dir_str + (os.pathsep + os.environ["PATH"] if os.environ.get("PATH") else "")
+
+    if os.name != "nt":
+        return True
+
+    try:
+        import winreg  # type: ignore
+
+        existing_val = ""
+        reg_type = winreg.REG_EXPAND_SZ
+        with winreg.CreateKey(winreg.HKEY_CURRENT_USER, r"Environment") as key:
+            try:
+                raw_val, found_type = winreg.QueryValueEx(key, "Path")
+                existing_val = str(raw_val or "")
+                if found_type in (winreg.REG_SZ, winreg.REG_EXPAND_SZ):
+                    reg_type = found_type
+            except FileNotFoundError:
+                existing_val = ""
+
+            entries = [p.strip() for p in existing_val.split(";") if p.strip()]
+            norms = {_normalize_win_path_entry(p) for p in entries}
+            if target_norm not in norms:
+                entries.append(dir_str)
+                new_val = ";".join(entries)
+                winreg.SetValueEx(key, "Path", 0, reg_type, new_val)
+                try:
+                    # Broadcast WM_SETTINGCHANGE so newly spawned shells pick up updated user PATH immediately
+                    ctypes.windll.user32.SendMessageTimeoutW(
+                        0xFFFF, 0x001A, 0, "Environment", 0x0002, 2000, None
+                    )
+                except Exception:
+                    pass
+        return True
+    except Exception:
+        return False
+
+
+def _probe_exe_output(exe_path: str, args: list[str], timeout_sec: float = 5.0) -> tuple[bool, str]:
+    if not exe_path:
+        return False, ""
+    flags = getattr(subprocess, "CREATE_NO_WINDOW", 0) if os.name == "nt" else 0
+    try:
+        proc = subprocess.run(
+            [exe_path, *args],
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+            encoding="utf-8",
+            errors="ignore",
+            timeout=timeout_sec,
+            creationflags=flags,
+        )
+        return proc.returncode == 0, (proc.stdout or "")
+    except Exception:
+        return False, ""
+
+
+def probe_ffmpeg_capabilities() -> dict[str, Any]:
+    """Verify ffmpeg/ffprobe execute cleanly directly (bypassing cmd AutoRun) and check full-build codecs."""
+    ffmpeg_path = find_tool("ffmpeg")
+    ffprobe_path = find_tool("ffprobe")
+    ffplay_path = find_tool("ffplay")
+    info: dict[str, Any] = {
+        "ok": False,
+        "ffmpeg_path": ffmpeg_path,
+        "ffprobe_path": ffprobe_path,
+        "ffplay_path": ffplay_path,
+        "version": "",
+        "has_libx264": False,
+        "has_libx265": False,
+        "has_aac": False,
+        "is_full_build": False,
+        "in_user_path": False,
+        "needs_upgrade": True,
+        "source": "",
+    }
+    if not ffmpeg_path or not ffprobe_path:
+        return info
+
+    ok_ver, ver_out = _probe_exe_output(ffmpeg_path, ["-version"])
+    ok_probe, _ = _probe_exe_output(ffprobe_path, ["-version"])
+    if not ok_ver or not ok_probe:
+        return info
+
+    first_line = next((ln.strip() for ln in ver_out.splitlines() if ln.strip()), "")
+    ok_enc, enc_out = _probe_exe_output(ffmpeg_path, ["-hide_banner", "-encoders"])
+    has_x264 = ok_enc and ("libx264" in enc_out)
+    has_x265 = ok_enc and ("libx265" in enc_out)
+    has_aac = ok_enc and (" aac " in enc_out or "\taac" in enc_out or " libfdk_aac" in enc_out or " aac\n" in enc_out)
+
+    ffmpeg_parent = str(Path(ffmpeg_path).resolve().parent)
+    in_path = _is_dir_in_windows_user_path(ffmpeg_parent)
+    is_full = bool(has_x264 and has_x265)
+    is_local_bin = _normalize_win_path_entry(ffmpeg_parent) == _normalize_win_path_entry(str(BIN_DIR))
+
+    info.update({
+        "ok": bool(ok_ver and ok_probe and has_x264),
+        "version": first_line[:120],
+        "has_libx264": has_x264,
+        "has_libx265": has_x265,
+        "has_aac": has_aac,
+        "is_full_build": is_full,
+        "in_user_path": in_path,
+        "needs_upgrade": not (ok_ver and ok_probe and has_x264 and is_full and in_path),
+        "source": "bin" if is_local_bin else ("system_path" if ffmpeg_path else ""),
+    })
+    return info
+
+
 def find_tool(name: str) -> str:
     exe_name = f"{name}.exe" if os.name == "nt" else name
     local_bin = BIN_DIR / exe_name
@@ -640,7 +843,12 @@ def _parse_compute_cap(raw: str) -> int:
         return 0
 
 
-def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict[str, Any] | None, str]:
+def _probe_tela_doctor_json(
+    models_dir: str = "",
+    device: int = 0,
+    *,
+    comfyui_fallback: bool = True,
+) -> tuple[dict[str, Any] | None, str]:
     if not (TELA_EXE.is_file() and check_cublas_installed()):
         return None, ""
     cmd = [str(TELA_EXE), "doctor", "--json", "--device", str(max(0, int(device)))]
@@ -650,6 +858,8 @@ def _probe_tela_doctor_json(models_dir: str = "", device: int = 0) -> tuple[dict
     env["NO_COLOR"] = "1"
     if models_dir:
         env["TELA_MODELS"] = models_dir
+    if not comfyui_fallback:
+        env["COMFYUI_MODELS"] = "off"
     try:
         proc = subprocess.run(
             cmd,
@@ -954,6 +1164,34 @@ def compute_vram_budget_flags(
     return tail
 
 
+def _parse_vram_budget_gb(flag_val: str) -> float:
+    s = (flag_val or "").strip().lower()
+    if s.endswith("mb"):
+        try:
+            return round(float(s[:-2]) / 1024.0, 2)
+        except ValueError:
+            return 0.0
+    if s.endswith("gb"):
+        try:
+            return float(s[:-2])
+        except ValueError:
+            return 0.0
+    return 0.0
+
+
+def resolve_effective_vram_budget_gb(
+    vram_total_gb: float,
+    vram_policy: str,
+    explicit_budget: str = "",
+) -> float:
+    """Returns the effective --vram-budget GiB passed to tela.exe (0.0 when uncapped)."""
+    flags = compute_vram_budget_flags(vram_total_gb, vram_policy, explicit_budget)
+    for idx, tok in enumerate(flags):
+        if tok == "--vram-budget" and idx + 1 < len(flags):
+            return _parse_vram_budget_gb(flags[idx + 1])
+    return 0.0
+
+
 _DOCTOR_CACHE_LOCK = threading.Lock()
 _DOCTOR_CACHE: dict[str, Any] = {"ts": 0.0, "models_dir": "", "device": -1, "data": None}
 
@@ -1041,12 +1279,21 @@ def tela_version_at_least(ver: str, min_ver: tuple[int, int, int]) -> bool:
 
 def compute_tela_capabilities(ver: str) -> dict[str, Any]:
     parsed = parse_semver(ver)
-    rec = parse_semver(RECOMMENDED_TELA_VERSION) or (0, 4, 21)
+    rec = parse_semver(RECOMMENDED_TELA_VERSION) or (0, 5, 1)
     return {
         "ref_cache": tela_version_at_least(ver, (0, 4, 9)),
         "attn_fp4": tela_version_at_least(ver, (0, 4, 11)),
         "vae_bf16": tela_version_at_least(ver, (0, 4, 16)),
         "viggle_remake": tela_version_at_least(ver, (0, 4, 19)),
+        "text_4bit": tela_version_at_least(ver, (0, 4, 22)),
+        "window_warmup": tela_version_at_least(ver, (0, 4, 23)),
+        "gpu_limit": tela_version_at_least(ver, (0, 4, 25)),
+        "multi_video_ref": tela_version_at_least(ver, (0, 5, 0)),
+        "inpaint": tela_version_at_least(ver, (0, 5, 0)),
+        "refmod": tela_version_at_least(ver, (0, 5, 0)),
+        "shots_batch": tela_version_at_least(ver, (0, 5, 0)),
+        "comfyui_multi_root": tela_version_at_least(ver, (0, 5, 0)),
+        "doctor_abi_v4": tela_version_at_least(ver, (0, 5, 1)),
         "recommended_version": RECOMMENDED_TELA_VERSION,
         "best_version": BEST_TELA_VERSION,
         "needs_upgrade": parsed is not None and parsed < rec,
@@ -1066,7 +1313,11 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
         "tela_exists": TELA_EXE.is_file(),
         "tela_version": tela_ver,
         "tela_caps": compute_tela_capabilities(tela_ver),
+        "abi_version": 0,
         "codec_gazer": None,
+        "models_roots": [],
+        "models_write_dir": models_dir or "",
+        "doctor_checkpoints": [],
         "gpu_device": dev,
         "gpu_count": len(gpus),
         "cuda_visible_devices": cuda_vis,
@@ -1096,13 +1347,31 @@ def run_tela_doctor(models_dir: str = "", device: int | None = None) -> dict[str
         info["vram_free_gb"] = sel["vram_free_gb"]
         info["gpu_cc"] = sel["gpu_cc"]
 
-    data, raw_out = _probe_tela_doctor_json(models_dir, device=dev)
+    comfy_fb = True
+    if CONFIG_FILE.is_file():
+        try:
+            saved_cfg = json.loads(CONFIG_FILE.read_text(encoding="utf-8"))
+            if isinstance(saved_cfg, dict):
+                comfy_fb = bool(saved_cfg.get("comfyui_fallback", True))
+        except Exception:
+            pass
+    data, raw_out = _probe_tela_doctor_json(models_dir, device=dev, comfyui_fallback=comfy_fb)
     if raw_out:
         info["raw_output"] = raw_out
     if data:
+        if data.get("abi_version") is not None:
+            info["abi_version"] = int(data["abi_version"])
         gpu = data.get("gpu") or {}
         host = data.get("host") or {}
         media = data.get("media") or {}
+        models_block = data.get("models") or {}
+        if isinstance(models_block, dict):
+            if isinstance(models_block.get("roots"), list):
+                info["models_roots"] = models_block["roots"]
+            if models_block.get("write_dir"):
+                info["models_write_dir"] = str(models_block["write_dir"])
+            if isinstance(models_block.get("checkpoints"), list):
+                info["doctor_checkpoints"] = models_block["checkpoints"]
         if "codec_gazer" in media:
             info["codec_gazer"] = bool(media.get("codec_gazer"))
         if gpu.get("name"):
@@ -1438,6 +1707,19 @@ class TaskManager:
             self._record_hud_milestone(plain)
         self._broadcast({"hud_status": self.hud_status})
 
+    def _append_log_line(self, line: str, preserve_ansi: bool = False, raw_msg: str = "") -> None:
+        self.history.append(line)
+        try:
+            with open(DEBUG_LOG_FILE, "a", encoding="utf-8") as lf:
+                lf.write(line + "\n")
+        except OSError:
+            pass
+        payload: dict[str, Any] = {"line": line}
+        if preserve_ansi and "\x1b[" in raw_msg:
+            prefix = line[: len(line) - len(ANSI_RE.sub("", raw_msg).rstrip("\r\n"))]
+            payload["ansi"] = f"{prefix}{raw_msg.rstrip(chr(13) + chr(10))}"
+        self._broadcast(payload)
+
     def log(self, msg: str, is_progress_cr: bool = False, preserve_ansi: bool = False) -> None:
         clean = ANSI_RE.sub("", msg).rstrip("\r\n")
         if not clean.strip():
@@ -1445,18 +1727,18 @@ class TaskManager:
         ts = datetime.datetime.now().strftime("%H:%M:%S")
         prefix = f"[{ts}] [进度] " if is_progress_cr else f"[{ts}] "
         line = f"{prefix}{clean}"
-        self.history.append(line)
         self.progress_text = clean[:140]
         QUEUE_CTRL.update_active_progress(self.progress_text)
-        try:
-            with open(DEBUG_LOG_FILE, "a", encoding="utf-8") as lf:
-                lf.write(line + "\n")
-        except OSError:
-            pass
-        payload: dict[str, Any] = {"line": line}
-        if preserve_ansi and "\x1b[" in msg:
-            payload["ansi"] = f"{prefix}{msg.rstrip(chr(13) + chr(10))}"
-        self._broadcast(payload)
+        self._append_log_line(line, preserve_ansi=preserve_ansi, raw_msg=msg)
+        low = clean.lower()
+        if "context windowing enabled" in low:
+            self._append_log_line(
+                f"{prefix}⚠ 提示：tela 引擎因显存预算上限自动切分了时间窗，建议提高显存预设、减少参考图或降低分辨率，或用 || 分段写作避免重复。"
+            )
+        elif "using the full prompt for all" in low or "last beat will repeat" in low:
+            self._append_log_line(
+                f"{prefix}⚠ 提示：当前时间窗数多于 || 提示词段数，多出窗口将复用原提示词；长视频建议用 || 拆分各段剧情。"
+            )
 
     def _begin_task_runtime(self, task_type: str, title: str) -> None:
         with self.lock:
@@ -1845,6 +2127,49 @@ def count_prompt_window_beats(prompt: str) -> int:
     return max(1, len(parts))
 
 
+MAX_SAFE_SINGLE_PASS_SECONDS = 22.0
+MAX_RECOMMENDED_WINDOW_FRAMES = 209  # 17*12 + 5 (~8.7s per window)
+HARD_SINGLE_WINDOW_FRAMES = 532      # ~22.1s temporal RoPE limit
+
+
+def ceil_h3_window_frames(frames: int) -> int:
+    """Returns smallest valid MiniMax-H3 17k+5 window size >= frames to lock true single-pass mode."""
+    k = max(4, int(math.ceil(max(0, int(frames) - 5) / 17.0)))
+    return 17 * k + 5
+
+
+def recommend_long_video_beats(
+    seconds: float,
+    window_frames: int = MAX_RECOMMENDED_WINDOW_FRAMES,
+    window_overlap: int = 39,
+) -> int:
+    """Recommends non-repeating || beat count so long videos (>22s) fit safe <=8.7s context windows."""
+    sec = float(seconds or 5.0)
+    if sec <= MAX_SAFE_SINGLE_PASS_SECONDS:
+        return 1
+    frames = seconds_to_h3_frames(sec)
+    wf = snap_h3_window_frames(min(MAX_RECOMMENDED_WINDOW_FRAMES, max(141, int(window_frames or MAX_RECOMMENDED_WINDOW_FRAMES))))
+    wo = snap_h3_window_overlap(int(window_overlap or 39), wf)
+    return max(2, count_h3_windows(frames, wf, wo))
+
+
+def estimate_tela_single_pass_gb(
+    mp_val: float,
+    frames: int,
+    ref_img_count: int = 0,
+    has_video_ref: bool = False,
+) -> float:
+    """Mirrors tela.exe's internal context-window threshold estimate (GiB)."""
+    patch_per_step = max(16.0, float(mp_val or 0.98) * 977.0)
+    t_chunks = max(4, (max(73, int(frames)) - 5) // 17)
+    total_t = 5 * t_chunks + 2
+    vid_tok = (total_t + 1) * patch_per_step
+    rcnt = max(0, int(ref_img_count or 0))
+    ref_tok = rcnt * (760 if rcnt <= 1 else 620) + (320 if has_video_ref else 0) + 256
+    eff_tok = vid_tok + 3.0 * ref_tok
+    return round(2.91 + (eff_tok * 79_872.0) / (1024.0 ** 3), 1)
+
+
 def compute_window_for_beats(frames: int, n_beats: int, default_overlap: int = 39) -> tuple[int, int]:
     """Computes MiniMax-H3 17k+5 (window_frames, window_overlap) so Tela creates exactly n_beats unbroken windows."""
     if n_beats <= 1 or frames <= 73:
@@ -1883,7 +2208,7 @@ _SHOT_LABEL_RE = re.compile(
 
 
 def _detect_requested_window_beats(text: str, seconds: float, explicit_beats: int = 1) -> int:
-    """Determines whether the user explicitly asked for multi-window || splits in AI prompt writing."""
+    """Determines whether multi-window || beats are needed (explicit markers or duration > 22s)."""
     if int(explicit_beats or 1) >= 2:
         return int(explicit_beats)
     s = (text or "").strip()
@@ -1892,11 +2217,84 @@ def _detect_requested_window_beats(text: str, seconds: float, explicit_beats: in
     win_hits = {m.group(0).lower().replace(" ", "") for m in _WIN_LABEL_RE.finditer(s)}
     if len(win_hits) >= 2:
         return len(win_hits)
-    if float(seconds or 5.0) > 15.0:
+    sec = float(seconds or 5.0)
+    if sec > 15.0:
         shot_hits = {m.group(0).lower().replace(" ", "") for m in _SHOT_LABEL_RE.finditer(s)}
         if len(shot_hits) >= 2:
             return len(shot_hits)
+    if sec > MAX_SAFE_SINGLE_PASS_SECONDS:
+        return recommend_long_video_beats(sec)
     return 1
+
+
+def _analyze_video_window_safety(
+    req: Any,
+    cfg: dict[str, Any],
+    vplan: dict[str, Any],
+    frames: int,
+    tw: int,
+    th: int,
+    use_window: bool,
+    vram_gb: float,
+) -> dict[str, Any]:
+    """Analyzes multi-ref / long-duration window safety and computes explicit single-pass lock frames."""
+    submode = (getattr(req, "video_submode", "standard") or "standard").strip().lower()
+    is_shots = submode == "shots"
+    is_inpaint = submode == "inpaint" or bool((getattr(req, "canvas_path", "") or "").strip())
+    ref_items = [str(it).strip() for it in (getattr(req, "ref_items", None) or []) if str(it).strip()]
+    vid_cnt = sum(1 for it in ref_items if it.lower().endswith((".mp4", ".mov", ".mkv", ".webm", ".avi")))
+    if submode == "multiref":
+        img_cnt = max(0, len(ref_items) - vid_cnt)
+    elif submode == "fl2va":
+        img_cnt = int(bool((getattr(req, "first_frame", "") or "").strip())) + int(bool((getattr(req, "last_frame", "") or "").strip()))
+    elif submode == "standard":
+        img_cnt = 1 if ((getattr(req, "ref_image", "") or "").strip() or (getattr(req, "first_frame", "") or "").strip()) else 0
+    else:
+        img_cnt = 0
+    has_multi_video = submode == "multiref" and vid_cnt >= 2
+    prompt_beats = count_prompt_window_beats(getattr(req, "prompt", "") or "")
+    dur = frames / 24.0
+    policy = str(cfg.get("vram_policy", "auto") or "auto")
+    eff_cli_budget_gb = resolve_effective_vram_budget_gb(vram_gb, policy, vplan.get("vram_budget", ""))
+    extra_tokens = parse_extra_cli_args(getattr(req, "extra_args", "") or "")
+    has_explicit_wf_flag = any(tok == "--window-frames" for tok in extra_tokens)
+    has_explicit_budget_flag = any(tok == "--vram-budget" for tok in extra_tokens)
+    mp_val = (tw * th) / 1_000_000.0
+    est_tela_sp_gb = estimate_tela_single_pass_gb(mp_val, frames, img_cnt, vid_cnt > 0)
+    tela_would_auto_window = bool(eff_cli_budget_gb > 0 and est_tela_sp_gb > eff_cli_budget_gb + 0.1)
+    can_lock_single_pass = bool(
+        not use_window
+        and not is_shots
+        and not is_inpaint
+        and not has_multi_video
+        and not has_explicit_wf_flag
+        and frames > 22
+        and dur <= MAX_SAFE_SINGLE_PASS_SECONDS
+        and prompt_beats <= 1
+        and not vplan.get("stream_floor_tight")
+        and not vplan.get("commit_tight")
+    )
+    single_pass_lock_wf = (
+        ceil_h3_window_frames(frames)
+        if (can_lock_single_pass and (eff_cli_budget_gb > 0 or has_explicit_budget_flag))
+        else 0
+    )
+    return {
+        "submode": submode,
+        "is_shots": is_shots,
+        "is_inpaint": is_inpaint,
+        "vid_cnt": vid_cnt,
+        "img_cnt": img_cnt,
+        "has_multi_video": has_multi_video,
+        "prompt_beats": prompt_beats,
+        "dur": dur,
+        "eff_cli_budget_gb": eff_cli_budget_gb,
+        "est_tela_sp_gb": est_tela_sp_gb,
+        "tela_would_auto_window": tela_would_auto_window,
+        "has_explicit_wf_flag": has_explicit_wf_flag,
+        "can_lock_single_pass": can_lock_single_pass,
+        "single_pass_lock_wf": single_pass_lock_wf,
+    }
 
 
 PIKA_6STEP_KNOTS = "1.0,0.972973,0.923077,0.8,0.571429,0.333333,0.0"
@@ -2046,9 +2444,10 @@ def resolve_auto_checkpoint_and_lora(
     *,
     prefer_precision: str = "",
     allow_missing_for_preview: bool = False,
+    extra_roots: list[Path] | None = None,
 ) -> tuple[str, str]:
     """Resolves 'auto' checkpoint/LoRA while 100% respecting any explicit user selection."""
-    scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc)
+    scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc, extra_roots=extra_roots)
     dits = scan.get("available_dit", [])
     loras = scan.get("available_loras", [])
 
@@ -2164,6 +2563,8 @@ def select_quant_and_lora_flags(
     *,
     gpu_cc: int = 0,
     text_int4: bool = False,
+    text_quant: str = "auto",
+    gpu_limit: int = 0,
     dit_quant: str = "auto",
     attn_quant: str = "auto",
     vae_enc_quant: str = "auto",
@@ -2241,8 +2642,16 @@ def select_quant_and_lora_flags(
         flags += ["--quant", "attn=fp4"]
     elif aq in ("fp8", "int8"):
         flags += ["--quant", f"attn={aq}"]
-    if text_int4:
-        flags += ["--quant", "text=int4"]
+
+    eff_tq = _normalize_text_quant(text_quant)
+    if eff_tq == "auto" and text_int4:
+        eff_tq = "int4"
+    if eff_tq != "auto":
+        flags += ["--quant", f"text={eff_tq}"]
+
+    lim = _normalize_gpu_limit(gpu_limit)
+    if lim >= 10:
+        flags += ["--gpu-limit", f"{lim}%"]
 
     cg = (cuda_graph or "auto").strip().lower()
     if cg in ("on", "off"):
@@ -2293,8 +2702,7 @@ def select_quant_and_lora_flags(
         if step_cache_thresh is not None and float(step_cache_thresh) > 0:
             flags += ["--step-cache-thresh", f"{float(step_cache_thresh):g}"]
 
-    # 6. LoRAs & optional pi-H3 DWD adapter
-    flags += ["--lora", "none"]
+    # 6. LoRAs & optional pi-H3 DWD adapter (--checkpoint skips preset LoRAs, so omit redundant `--lora none`)
     lora_low = "none" if is_remake else (lora_file or "none").strip().lower()
     lora_fam = "none" if is_remake else infer_lora_family(lora_file)
     if not is_remake:
@@ -2544,6 +2952,8 @@ def evaluate_vram_and_window(
     window_overlap: int,
     vram_policy: str,
     text_int4: bool,
+    text_quant: str = "auto",
+    text_encoder: str = "",
     prompt_beats: int = 1,
     vram_budget_mode: str = "recommended",
     vram_budget_custom_gb: float = 0.0,
@@ -2566,7 +2976,11 @@ def evaluate_vram_and_window(
         mp_sec = mp_val * max(1.0, seg_dur)
         dense_m = 1.45 if (spark_off or (spark_warmup is not None and spark_warmup >= 0.1 and mp_sec >= 5.0)) else 1.0
         cfg_m = 1.65 if cfg > 1.0 else 1.0
-        ref_m = 1.25 if (is_swap or has_video_ref or ref_img_count >= 3) else (1.10 if ref_img_count >= 1 else 1.0)
+        ref_m = (
+            (1.25 + 0.04 * min(6, max(0, ref_img_count - 3)))
+            if (is_swap or has_video_ref or ref_img_count >= 3)
+            else (1.10 if ref_img_count >= 1 else 1.0)
+        )
         return round((0.75 + 0.42 * mp_sec) * dense_m * cfg_m * ref_m, 2)
 
     est_single_act_gb = _est_act_gb(dur)
@@ -2631,7 +3045,14 @@ def evaluate_vram_and_window(
     )
 
     is_int8_like = ckpt_precision in ("int8", "bf16")
-    need_commit_gb = (16 if text_int4 else 28) + (22 if is_int8_like else 13)
+    tq_low = _normalize_text_quant(text_quant)
+    te_low = (text_encoder or "").strip().lower()
+    is_text_4bit = bool(
+        text_int4
+        or tq_low in ("int4", "w4a8", "nvfp4", "nvfp4a8")
+        or ("int4" in te_low or "nvfp4" in te_low or "awq" in te_low)
+    )
+    need_commit_gb = (16 if is_text_4bit else 28) + (22 if is_int8_like else 13)
     commit_tight = bool(commit_avail_gb > 0 and commit_avail_gb < need_commit_gb)
 
     mode_cn = {"low": "最低保守", "recommended": "推荐安全", "high": "最高激进", "custom": "手动自定义"}.get(resolved_bmode, "推荐安全")
@@ -2650,9 +3071,9 @@ def evaluate_vram_and_window(
         b_note = f" + 按块流式 --vram-budget {vram_budget}({mode_cn})" if vram_budget else ""
         summary = f"按 || 提示词自动分窗：检测到 {n_beats} 段剧情，对齐 {actual_windows} 窗（每窗 {wf}f≈{win_dur:.1f}s，重叠 {wo}f）{b_note}。"
     elif anti_wddm_triggered:
-        if not use_window and not is_swap and dur <= 22.0:
+        if not use_window and not is_swap and dur <= 22.0 and not stream_floor_tight:
             level = "ok"
-            summary = f"单次整段直出 + 按块流式护航：预计峰值 ~{est_active_gb}G，已按「{mode_cn}」注入 --vram-budget {vram_budget}（不分窗、剧情不重复）。"
+            summary = f"单次整段直出 + 按块流式护航：预计峰值 ~{est_active_gb}G，已按「{mode_cn}」注入 --vram-budget {vram_budget}（已锁定单窗直出、剧情不重复）。"
         elif use_window:
             level = "warn"
             summary = f"防击穿流式保护：单窗峰值约 {est_active_gb}G > 安全显存 {safe_vram_gb}G，已启用滑窗 ({wf}/{wo}帧·{actual_windows}窗) + --vram-budget {vram_budget}。"
@@ -2748,8 +3169,18 @@ _GUARDED_CLI_FLAGS = {
     "--step-cache",
     "--window-frames",
     "--window-overlap",
+    "--window-blend",
+    "--window-rope",
+    "--gpu-limit",
     "--ref-tokens",
     "--ref-cache",
+    "--refmod",
+    "--shots",
+    "--canvas",
+    "--mask",
+    "--denoise",
+    "--diff-diffusion",
+    "--facefix",
     "--preset",
     "--remake",
     "--pins",
@@ -2770,7 +3201,7 @@ def _audit_extra_cli_args(extra_tokens: list[str], gpu_cc: int, tela_version: st
         if low in _GUARDED_CLI_FLAGS and low not in overridden:
             overridden.append(low)
         if low == "--quant" and nxt:
-            if nxt in ("dit=nvfp4", "dit=nvfp4a8", "attn=fp4", "attn-dense=fp4", "attn-sparse=fp4") and 0 < gpu_cc < 120:
+            if nxt in ("dit=nvfp4", "dit=nvfp4a8", "attn=fp4", "attn-dense=fp4", "attn-sparse=fp4", "text=nvfp4", "text=nvfp4a8") and 0 < gpu_cc < 120:
                 issues.append({
                     "id": "extra_quant_nvfp4_gpu",
                     "layer": "L0",
@@ -2853,6 +3284,7 @@ def _validate_l0_l2_l3_common(
     lora_mode: str,
     dwd_adapter: str,
     dit_quant: str,
+    text_quant: str = "auto",
     attn_quant: str = "auto",
     vae_dec_quant: str = "int8",
     ref_cache: str = "off",
@@ -2954,6 +3386,16 @@ def _validate_l0_l2_l3_common(
                 fix_label="注意力精度切回自动",
                 fix_patch={"attn_quant": "auto"},
             )
+    eff_tq = _normalize_text_quant(text_quant)
+    if eff_tq in ("nvfp4", "nvfp4a8") and 0 < gpu_cc < 120:
+        _add_conflict(
+            conflicts,
+            cid="text_nvfp4_requires_blackwell",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"文本编码器量化 `text={eff_tq}` 仅支持 RTX 50 系 Blackwell (sm_120+)，当前显卡为 sm_{gpu_cc}，请在设置切换 auto / w4a8 / int4。",
+        )
 
     vdq_low = (vae_dec_quant or "").strip().lower()
     if vdq_low == "int4" and gpu_cc >= 90:
@@ -3375,6 +3817,162 @@ def _validate_l0_l2_l3_common(
     return conflicts, valid_knots
 
 
+def _parse_window_blend(raw: str) -> tuple[str, str]:
+    """Validate `auto | average | pin[:carry] | warmup[:steps[:carry]]` for tela v0.5.1."""
+    val = (raw or "auto").strip().lower()
+    if not val:
+        return "auto", ""
+    parts = val.split(":")
+    mode = parts[0]
+    if mode in ("auto", "average"):
+        if len(parts) > 1:
+            return "auto", f"`--window-blend {mode}` 不接收额外冒号参数。"
+        return mode, ""
+    if mode == "pin":
+        if len(parts) > 2:
+            return "auto", "pin 模式格式应为 `pin` 或 `pin:<carry帧数|full|auto>`。"
+        if len(parts) == 2 and parts[1]:
+            c = parts[1]
+            if c not in ("auto", "full"):
+                if not c.isdigit() or int(c) < 5:
+                    return "auto", "`pin:<carry>` 的 carry 帧数必须 >= 5（或填 auto / full）。"
+        return val, ""
+    if mode == "warmup":
+        if len(parts) > 3:
+            return "auto", "warmup 模式格式应为 `warmup[:steps[:carry]]`（例如 `warmup` 或 `warmup:4:5`）。"
+        if len(parts) >= 2 and parts[1] and parts[1] != "auto":
+            if not parts[1].isdigit() or int(parts[1]) < 1:
+                return "auto", "`warmup:<steps>` 的顺序步数必须 >= 1（若需 0 步请改用 average）。"
+        if len(parts) == 3 and parts[2] and parts[2] != "auto":
+            if not parts[2].isdigit() or int(parts[2]) < 5:
+                return "auto", "`warmup:<steps>:<carry>` 的 carry 帧数必须 >= 5（或留空）。"
+        return val, ""
+    return "auto", f"不支持的接缝融合策略：{raw}（可选 auto / average / pin / warmup）。"
+
+
+def _build_mask_cli_spec(mask_path: str, *, invert: bool = False, grow: int = 0, feather: int = 0) -> str:
+    mp = (mask_path or "").strip()
+    if not mp:
+        return ""
+    spec = mp
+    if invert:
+        spec += ":invert"
+    g = int(grow or 0)
+    if g > 0:
+        spec += f":grow={g}"
+    f = int(feather or 0)
+    if f > 0:
+        spec += f":feather={f}"
+    return spec
+
+
+def _parse_refmod_entries(raw_items: list[Any], *, scan_refmods: list[dict[str, Any]] | None = None) -> list[dict[str, Any]]:
+    meta_by_name = {str(r.get("name") or "").lower(): r for r in (scan_refmods or []) if isinstance(r, dict)}
+    entries: list[dict[str, Any]] = []
+    for item in raw_items or []:
+        name = ""
+        strength = 1.0
+        copies = 1
+        if isinstance(item, dict):
+            name = str(item.get("name") or item.get("path") or "").strip()
+            try:
+                strength = float(item.get("strength") if item.get("strength") is not None else 1.0)
+            except (TypeError, ValueError):
+                strength = 1.0
+            try:
+                copies = int(item.get("copies") if item.get("copies") is not None else 1)
+            except (TypeError, ValueError):
+                copies = 1
+        elif isinstance(item, str) and item.strip():
+            raw_s = item.strip()
+            tail_start = max(raw_s.rfind("/"), raw_s.rfind("\\")) + 1
+            tail = raw_s[tail_start:]
+            pieces = tail.split(":")
+            name = raw_s[:tail_start] + pieces[0]
+            if len(pieces) >= 2 and pieces[1]:
+                try:
+                    strength = float(pieces[1])
+                except ValueError:
+                    strength = 1.0
+            if len(pieces) >= 3 and pieces[2]:
+                try:
+                    copies = int(pieces[2])
+                except ValueError:
+                    copies = 1
+        name = name.strip()
+        if not name or name.lower() in ("none", "off"):
+            continue
+        strength = max(0.0, min(1.0, strength))
+        copies = max(1, min(10, copies))
+        spec = name
+        if copies != 1:
+            spec = f"{name}:{strength:g}:{copies}"
+        elif abs(strength - 1.0) > 1e-6:
+            spec = f"{name}:{strength:g}"
+        stem_low = Path(name).stem.lower()
+        rm_info = meta_by_name.get(stem_low, {})
+        has_visual = bool(rm_info.get("has_visual", True))
+        entries.append({"name": name, "spec": spec, "has_visual": has_visual})
+    return entries
+
+
+def _normalize_shots_payload(raw_shots: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], list[str]]:
+    normalized: list[dict[str, Any]] = []
+    errors: list[str] = []
+    for idx, sh in enumerate(raw_shots or [], 1):
+        if not isinstance(sh, dict):
+            errors.append(f"第 {idx} 镜格式必须是对象。")
+            continue
+        prompt = str(sh.get("prompt") or "").strip()
+        if not prompt:
+            errors.append(f"第 {idx} 镜缺少提示词 prompt。")
+            continue
+        obj: dict[str, Any] = {"prompt": prompt}
+        if str(sh.get("prompt_neg") or "").strip():
+            obj["prompt_neg"] = str(sh.get("prompt_neg") or "").strip()
+        if sh.get("frames") is not None and str(sh.get("frames")).strip():
+            fval = int(sh.get("frames"))
+            if fval < 5:
+                errors.append(f"第 {idx} 镜 frames 必须 >= 5。")
+            else:
+                obj["frames"] = fval
+        else:
+            try:
+                sec = float(sh.get("seconds") if sh.get("seconds") is not None else 5.0)
+            except (TypeError, ValueError):
+                sec = 0.0
+            if sec <= 0:
+                errors.append(f"第 {idx} 镜时长 seconds 必须大于 0。")
+            else:
+                obj["seconds"] = sec
+        if sh.get("seed") is not None and str(sh.get("seed")).strip() != "":
+            obj["seed"] = int(sh.get("seed"))
+        if sh.get("cfg") is not None and str(sh.get("cfg")).strip() != "":
+            obj["cfg"] = float(sh.get("cfg"))
+        if sh.get("chain") is not None:
+            obj["chain"] = bool(sh.get("chain"))
+        if str(sh.get("first_frame") or "").strip():
+            obj["first_frame"] = str(sh.get("first_frame")).strip()
+        if str(sh.get("last_frame") or "").strip():
+            obj["last_frame"] = str(sh.get("last_frame")).strip()
+        rm = sh.get("refmod")
+        if isinstance(rm, list):
+            rms = [str(x).strip() for x in rm if str(x).strip()]
+            if rms:
+                obj["refmod"] = rms
+        elif isinstance(rm, str) and rm.strip():
+            obj["refmod"] = rm.strip()
+        rf = sh.get("ref")
+        if isinstance(rf, list):
+            rfs = [str(x).strip() for x in rf if str(x).strip()]
+            if rfs:
+                obj["ref"] = rfs
+        elif isinstance(rf, str) and rf.strip():
+            obj["ref"] = rf.strip()
+        normalized.append(obj)
+    return normalized, errors
+
+
 def compile_video_plan(
     req: "VideoGenReq",
     cfg: dict[str, Any],
@@ -3383,10 +3981,13 @@ def compile_video_plan(
     out_path_str: str = "outputs/videos/preview.mp4",
     prompt_arg: str = "@prompt.txt",
     neg_prompt_arg: str = "",
+    shots_arg: str = "@storyboard.json",
+    audio_resolved: str = "",
     is_preview: bool = False,
 ) -> dict[str, Any]:
     """Single source of truth for Video generation (L0 -> L6 priority compiler + preview + execution)."""
     models_dir = cfg.get("models_dir", "")
+    extra_roots = _fallback_model_roots(cfg, doc)
     target_size = resolve_video_size(req.aspect, req.mp, req.size)
     tw, th = [int(x) for x in target_size.split("x")]
     frames = seconds_to_h3_frames(req.seconds)
@@ -3395,16 +3996,44 @@ def compile_video_plan(
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
     commit_avail_gb = float(doc.get("commit_avail_gb") or 0.0)
     policy = cfg.get("vram_policy", "auto")
-    text_int4 = bool(cfg.get("text_int4", False))
+    text_quant = _normalize_text_quant(str(cfg.get("text_quant") or "auto"))
+    text_int4 = bool(cfg.get("text_int4", False) or text_quant == "int4")
+    gpu_limit = _normalize_gpu_limit(req.gpu_limit if req.gpu_limit is not None else cfg.get("gpu_limit"))
 
-    submode = req.video_submode or "standard"
+    submode = (req.video_submode or "standard").strip().lower()
+    if submode not in ("standard", "multiref", "fl2va", "inpaint", "shots"):
+        submode = "standard"
+
     items = [x.strip() for x in req.ref_items if x.strip()]
-    img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:9] if submode == "multiref" else ([req.ref_image.strip()] if submode == "standard" and req.ref_image.strip() else [])
-    vid_refs = [x for x in items if _is_video_path(x)][:1] if submode == "multiref" else []
-    aud_refs = [x for x in items if _is_audio_path(x)][:1] if submode == "multiref" else []
+    if submode == "multiref":
+        img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:9]
+        vid_refs = [x for x in items if _is_video_path(x)][:16]
+        aud_refs = [x for x in items if _is_audio_path(x)][:1]
+    elif submode == "inpaint":
+        img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:6]
+        if not img_refs and req.ref_image.strip():
+            img_refs = [req.ref_image.strip()]
+        vid_refs = [x for x in items if _is_video_path(x)][:1]
+        aud_refs = [x for x in items if _is_audio_path(x)][:1]
+    elif submode == "standard":
+        img_refs = [req.ref_image.strip()] if req.ref_image.strip() else []
+        vid_refs = []
+        aud_refs = []
+    else:
+        img_refs = []
+        vid_refs = []
+        aud_refs = []
 
-    is_pure_t2v = submode == "standard" and not img_refs and not items
-    prefer_role = "fl2va" if (submode == "fl2va" or is_pure_t2v) else "ref2va"
+    refmod_entries = _parse_refmod_entries(req.refmods)
+
+    is_pure_t2v = submode == "standard" and not img_refs and not items and not refmod_entries
+    if submode == "inpaint":
+        prefer_role = "ref2va"
+    elif submode in ("fl2va", "shots") or is_pure_t2v:
+        prefer_role = "fl2va"
+    else:
+        prefer_role = "ref2va"
+
     resolved_dwd = resolve_dwd_adapter(models_dir, req.dwd_adapter, gpu_cc=gpu_cc)
     has_dwd = bool(resolved_dwd)
     prefer_prec = "int8" if has_dwd else ""
@@ -3417,6 +4046,7 @@ def compile_video_plan(
         gpu_cc=gpu_cc,
         prefer_precision=prefer_prec,
         allow_missing_for_preview=is_preview,
+        extra_roots=extra_roots,
     )
 
     tela_ver = str(doc.get("tela_version") or "")
@@ -3429,6 +4059,7 @@ def compile_video_plan(
         lora_mode=req.lora_mode,
         dwd_adapter=resolved_dwd,
         dit_quant=req.dit_quant,
+        text_quant=text_quant,
         attn_quant=req.attn_quant,
         vae_dec_quant=req.vae_dec_quant,
         ref_cache=req.ref_cache,
@@ -3456,29 +4087,70 @@ def compile_video_plan(
             fix_patch={"recipe_id": "builtin_lightx2v8"},
         )
 
-    # L4: Submode input checks
-    if submode == "multiref" and not is_preview:
-        if not items:
-            _add_conflict(conflicts, cid="multiref_empty", layer="L1", severity="error", hard=True, message="多参模式下请至少添加 1 个参考素材（图片 / 视频 / 音频）。")
+    # L1/L4: v0.5.1 submode & multi-video / inpaint / shots validation
+    all_vid_refs = [x for x in items if _is_video_path(x)] if submode == "multiref" else vid_refs
+    if submode == "multiref":
+        if not is_preview and not items and not refmod_entries:
+            _add_conflict(conflicts, cid="multiref_empty", layer="L1", severity="error", hard=True, message="多参模式下请至少添加 1 个参考素材或 RefMod 模块。")
         bad_aac = [x for x in items if Path(x).suffix.lower() == ".aac"]
         if bad_aac:
             _add_conflict(conflicts, cid="bad_aac", layer="L1", severity="error", hard=True, message="Tela 不支持裸 .aac 音频，请转换为 .wav / .mp3 / .m4a / .flac / .ogg。")
-        if len([x for x in items if _is_video_path(x)]) > 1:
-            _add_conflict(conflicts, cid="too_many_videos", layer="L1", severity="error", hard=True, message="多参模式最多支持 1 个参考视频。")
+        if len(all_vid_refs) > 16:
+            _add_conflict(conflicts, cid="too_many_videos", layer="L1", severity="error", hard=True, message="多视频参考上限为 16 个（k_max_guides=16），请减少参考视频数量。")
         if len([x for x in items if _is_audio_path(x)]) > 1:
             _add_conflict(conflicts, cid="too_many_audios", layer="L1", severity="error", hard=True, message="多参模式最多支持 1 个参考音频。")
+    if len(all_vid_refs) > 1 and not tela_version_at_least(tela_ver, (0, 5, 0)):
+        _add_conflict(
+            conflicts,
+            cid="multi_video_requires_050",
+            layer="L0",
+            severity="error",
+            hard=True,
+            message=f"多视频合拍 (<Video 1..{len(all_vid_refs)}>) 需 tela v0.5.0+（当前为 tela {tela_ver}）。",
+        )
+
     if submode == "fl2va" and not is_preview and not req.first_frame.strip() and not req.last_frame.strip():
         _add_conflict(conflicts, cid="fl2va_empty", layer="L1", severity="error", hard=True, message="首尾帧模式下请至少上传一张『起始首帧图』或『结束尾帧图』。")
 
-    # L4 + L5: VRAM & Windowing (Single-pass continuous by default using block-streaming --vram-budget;
-    # context windowing ONLY activates when prompt explicitly uses '||' beats or user chooses manual windowing!)
+    canvas_p = (req.canvas_path or "").strip()
+    mask_p = (req.mask_path or "").strip()
+    denoise_val = float(req.denoise if req.denoise is not None else 0.85)
+    if submode == "inpaint":
+        if not tela_version_at_least(tela_ver, (0, 5, 0)):
+            _add_conflict(conflicts, cid="inpaint_requires_050", layer="L0", severity="error", hard=True, message=f"局部重绘 (--canvas) 需 tela v0.5.0+（当前为 tela {tela_ver}）。")
+        if not canvas_p and not is_preview:
+            _add_conflict(conflicts, cid="inpaint_canvas_missing", layer="L1", severity="error", hard=True, message="局部重绘模式必须上传『原视频底板 (--canvas)』。")
+        if req.facefix and not mask_p and not is_preview:
+            _add_conflict(conflicts, cid="facefix_mask_missing", layer="L1", severity="error", hard=True, message="启用高清局部精修 (--facefix) 必须上传『黑白遮罩 (--mask)』。")
+        if not (0.0 < denoise_val <= 1.0):
+            _add_conflict(conflicts, cid="invalid_denoise", layer="L3", severity="error", hard=True, message="重绘强度 (`--denoise`) 必须在 (0, 1] 范围内。", fix_label="设为 0.85", fix_patch={"denoise": 0.85})
+        if infer_ckpt_role(effective_ckpt) == "image":
+            _add_conflict(conflicts, cid="inpaint_requires_ref2va", layer="L3", severity="error", hard=False, message="局部重绘需配合 Ref2VA / FL2VA 底座，不能使用 PDD 静帧底座。", fix_label="切回自动底座", fix_patch={"checkpoint": "auto", "lora": "auto"}, expert_override=bool(req.expert_override))
+
+    norm_shots: list[dict[str, Any]] = []
+    if submode == "shots":
+        if not tela_version_at_least(tela_ver, (0, 5, 0)):
+            _add_conflict(conflicts, cid="shots_requires_050", layer="L0", severity="error", hard=True, message=f"故事板连拍 (`--shots`) 需 tela v0.5.0+（当前为 tela {tela_ver}）。")
+        norm_shots, shot_errs = _normalize_shots_payload(req.shots)
+        if shot_errs and (not is_preview or any("prompt" not in e for e in shot_errs)):
+            _add_conflict(conflicts, cid="invalid_shots", layer="L1", severity="error", hard=True, message="故事板参数错误：" + "；".join(shot_errs[:2]))
+        elif not norm_shots and not is_preview:
+            _add_conflict(conflicts, cid="shots_empty", layer="L1", severity="error", hard=True, message="故事板模式请至少添加 1 个分镜条目。")
+
+    if refmod_entries and not tela_version_at_least(tela_ver, (0, 5, 0)):
+        _add_conflict(conflicts, cid="refmod_requires_050", layer="L0", severity="error", hard=True, message=f"`--refmod` 潜空间模块需 tela v0.5.0+（当前为 tela {tela_ver}）。")
+
+    if gpu_limit >= 10 and not tela_version_at_least(tela_ver, (0, 4, 25)):
+        _add_conflict(conflicts, cid="gpu_limit_requires_0425", layer="L0", severity="warn", hard=False, message=f"GPU 功耗限流 (`--gpu-limit`) 需 tela v0.4.25+，当前引擎 {tela_ver} 将不识别该参数。")
+
     spark_off = (req.spark_mode or "auto").strip().lower() == "off" or (
         (req.spark_mode or "auto").strip().lower() == "auto" and policy == "quality"
     )
     eff_cfg = float(req.cfg or 1.0)
     raw_wf = int(req.window_frames or 141)
     raw_wo = int(req.window_overlap or 39)
-    prompt_beats = count_prompt_window_beats(req.prompt)
+    eff_win_mode = "off" if (len(all_vid_refs) > 1 or submode in ("inpaint", "shots")) and req.window_mode == "auto" else req.window_mode
+    prompt_beats = 1 if submode in ("inpaint", "shots") or len(all_vid_refs) > 1 else count_prompt_window_beats(req.prompt)
     vplan = evaluate_vram_and_window(
         vram_total_gb=vram_gb,
         vram_free_gb=vram_free_gb,
@@ -3496,11 +4168,13 @@ def compile_video_plan(
         spark_off=spark_off,
         spark_warmup=req.spark_warmup,
         has_dwd=has_dwd,
-        window_mode=req.window_mode,
+        window_mode=eff_win_mode,
         window_frames=raw_wf,
         window_overlap=raw_wo,
         vram_policy=policy,
         text_int4=text_int4,
+        text_quant=text_quant,
+        text_encoder=req.text_encoder,
         prompt_beats=prompt_beats,
         vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
@@ -3510,6 +4184,46 @@ def compile_video_plan(
     wf = int(vplan["window_frames"])
     wo = int(vplan["window_overlap"])
     actual_windows = int(vplan.get("actual_windows") or 1)
+
+    if use_window and len(all_vid_refs) > 1:
+        _add_conflict(
+            conflicts,
+            cid="multi_video_window_mutex",
+            layer="L4",
+            severity="error",
+            hard=True,
+            message="多视频参考 (>1) 在引擎底层禁止启用分窗滑窗 (`--window-frames`)。",
+            fix_label="关闭分窗 (单次直出)",
+            fix_patch={"window_mode": "off"},
+        )
+    if use_window and submode == "shots":
+        use_window = False
+        vplan["use_window"] = False
+        actual_windows = 1
+
+    valid_w_blend, w_blend_err = _parse_window_blend(req.window_blend)
+    if use_window and w_blend_err:
+        _add_conflict(
+            conflicts,
+            cid="invalid_window_blend",
+            layer="L4",
+            severity="error",
+            hard=True,
+            message=w_blend_err,
+            fix_label="切回自动融合",
+            fix_patch={"window_blend": "auto"},
+        )
+    elif use_window and valid_w_blend.startswith("warmup") and not tela_version_at_least(tela_ver, (0, 4, 23)):
+        _add_conflict(
+            conflicts,
+            cid="warmup_blend_requires_0423",
+            layer="L0",
+            severity="warn",
+            hard=False,
+            message=f"`--window-blend {valid_w_blend}` 需 tela v0.4.23+，当前 {tela_ver} 建议升级引擎或改用 `pin` / `auto`。",
+            fix_label="改用 pin 锁定接缝",
+            fix_patch={"window_blend": "pin"},
+        )
 
     if req.window_mode == "manual" and (raw_wf != wf or raw_wo != wo):
         _add_conflict(
@@ -3622,15 +4336,86 @@ def compile_video_plan(
                 hard=False,
                 message=f"当前时长 {frames}f（{frames/24.0:.1f}s）最多拆出 {actual_windows} 个窗口（单窗下限 73f），但提示词写了 {prompt_beats} 段 ||，请拉长视频时长或合并部分 || 分段。",
             )
-    elif not use_window and frames / 24.0 > 22.0:
-        _add_conflict(
-            conflicts,
-            cid="long_single_pass_advisory",
-            layer="L4",
-            severity="warn",
-            hard=False,
-            message=f"当前 {frames/24.0:.1f}s 未包含 || 分窗符，将按单次整段直出；超 22 秒整段对显存与注意力压力较大，如需分段接力可在提示词中用 || 隔开各段。",
-        )
+    elif not use_window and frames / 24.0 > MAX_SAFE_SINGLE_PASS_SECONDS:
+        pass  # Evaluated uniformly via _analyze_video_window_safety guards below
+
+    wsafe = _analyze_video_window_safety(req, cfg, vplan, frames, tw, th, use_window, vram_gb)
+    dur_s = wsafe["dur"]
+    rec_beats = recommend_long_video_beats(dur_s)
+    vplan["est_tela_single_pass_gb"] = wsafe["est_tela_sp_gb"]
+    vplan["effective_cli_budget_gb"] = wsafe["eff_cli_budget_gb"]
+    vplan["single_pass_locked"] = bool(wsafe["single_pass_lock_wf"] > 0)
+    vplan["single_pass_lock_wf"] = wsafe["single_pass_lock_wf"]
+    vplan["recommended_beats"] = rec_beats
+
+    if not wsafe["is_shots"] and not wsafe["is_inpaint"]:
+        if dur_s > MAX_SAFE_SINGLE_PASS_SECONDS:
+            if wsafe["has_multi_video"]:
+                _add_conflict(
+                    conflicts,
+                    cid="multi_video_long_duration_risk",
+                    layer="L4",
+                    severity="warn",
+                    hard=False,
+                    message=f"当前为多视频参考且时长达 {dur_s:.1f}s，底层禁止多视频滑窗，超过 22 秒极易爆显存或重演，建议降至 20 秒以内或改用故事板。",
+                    fix_label="降回 20s 安全时长",
+                    fix_patch={"seconds": 20},
+                )
+            elif wsafe["prompt_beats"] <= 1 and not wsafe["has_explicit_wf_flag"]:
+                _add_conflict(
+                    conflicts,
+                    cid="long_video_requires_prompt_beats",
+                    layer="L4",
+                    severity="error",
+                    hard=True,
+                    message=f"当前时长 {dur_s:.1f}s 已超 22 秒单段上限且未用 || 分段，直接生成会触发重复动作或爆显存！请至少拆为 {rec_beats} 段 || 或切换故事板。",
+                    fix_label="AI 按时长自动拆 || 分段",
+                    fix_patch={"ai_split_beats": rec_beats},
+                )
+                vplan["level"] = "err"
+                vplan["summary"] = f"长视频（{dur_s:.1f}s）需先用 || 拆分为多段剧情，避免触发引擎重复执行单句提示词。"
+            elif use_window and wf > HARD_SINGLE_WINDOW_FRAMES:
+                _add_conflict(
+                    conflicts,
+                    cid="window_per_beat_too_long",
+                    layer="L4",
+                    severity="error",
+                    hard=True,
+                    message=f"当前 {dur_s:.1f}s 仅拆了 {wsafe['prompt_beats']} 段 ||，单窗长达 {wf/24.0:.1f}s（超过 22 秒上限），仍会重演或爆显存。请扩写为至少 {rec_beats} 段 ||。",
+                    fix_label="AI 按时长自动拆 || 分段",
+                    fix_patch={"ai_split_beats": rec_beats},
+                )
+                vplan["level"] = "err"
+                vplan["summary"] = f"当前 || 分段过少导致单窗达 {wf/24.0:.1f}s，请增加分段避免重演或爆显存。"
+            elif use_window and wf > 362:
+                _add_conflict(
+                    conflicts,
+                    cid="window_per_beat_advisory",
+                    layer="L4",
+                    severity="warn",
+                    hard=False,
+                    message=f"当前单窗时长约 {wf/24.0:.1f}s（最佳为 6~10 秒），建议扩写到 {rec_beats} 段 || 以获得更连贯的动作演变与更低显存占用。",
+                    fix_label="AI 按时长自动拆 || 分段",
+                    fix_patch={"ai_split_beats": rec_beats},
+                )
+        elif not use_window and not wsafe["can_lock_single_pass"] and wsafe["tela_would_auto_window"] and not vplan.get("stream_floor_tight"):
+            auto_beats = max(2, count_h3_windows(frames, 141, 39))
+            _add_conflict(
+                conflicts,
+                cid="tela_auto_window_risk",
+                layer="L5",
+                severity="warn",
+                hard=False,
+                message=(
+                    f"当前 {dur_s:.1f}s（含 {wsafe['img_cnt']} 张参考图）引擎负载约 {wsafe['est_tela_sp_gb']}G，"
+                    f"已高于 {wsafe['eff_cli_budget_gb']:g}G 预算，直接单句运行会触发内部切窗导致剧情重复！请先降分辨率或改用 || 分段。"
+                ),
+                fix_label="AI 按时长自动拆 || 分段",
+                fix_patch={"ai_split_beats": auto_beats},
+            )
+            if vplan.get("level") == "ok":
+                vplan["level"] = "warn"
+                vplan["summary"] = f"单次负载（~{wsafe['est_tela_sp_gb']}G）超出 {wsafe['eff_cli_budget_gb']:g}G 预算，可能触发自动分窗导致剧情重复，建议降分辨率或拆 ||。"
 
     # Spark warmup / dense high-load warning
     mp_sec = (tw * th / 1_000_000.0) * (frames / 24.0)
@@ -3669,15 +4454,28 @@ def compile_video_plan(
             **fix_kw,
         )
 
-    # Audio arg resolution (lightweight for preview; probes file during execution)
-    audio_arg = req.audio_mode or "generate"
-    if audio_arg == "custom_file":
-        if req.audio_file.strip():
-            audio_arg = req.audio_file.strip()
-        else:
-            audio_arg = "generate"
-    elif audio_arg == "forced" and not vid_refs:
-        audio_arg = "generate"
+    # Audio arg resolution (multi-video forced needs standalone audio; inpaint keeps canvas audio when available)
+    audio_arg = audio_resolved.strip() if audio_resolved.strip() else (req.audio_mode or "generate")
+    if not audio_resolved.strip():
+        if audio_arg == "custom_file":
+            audio_arg = req.audio_file.strip() if req.audio_file.strip() else "generate"
+        elif audio_arg == "forced":
+            if submode == "inpaint" and canvas_p:
+                audio_arg = canvas_p
+            elif len(vid_refs) > 1 and not (aud_refs or req.audio_file.strip()):
+                audio_arg = "generate"
+                _add_conflict(
+                    conflicts,
+                    cid="multi_video_forced_audio_fallback",
+                    layer="L1",
+                    severity="warn",
+                    hard=False,
+                    message="多视频参考时 `--audio forced` 必须配合独立音轨，已自动切换为 AI 同步音频 (`generate`)。",
+                )
+            elif not vid_refs:
+                audio_arg = "generate"
+        elif submode == "inpaint" and audio_arg == "auto":
+            audio_arg = canvas_p or "generate"
 
     # Build real command
     flags = select_quant_and_lora_flags(
@@ -3687,6 +4485,8 @@ def compile_video_plan(
         policy,
         gpu_cc=gpu_cc,
         text_int4=text_int4,
+        text_quant=text_quant,
+        gpu_limit=gpu_limit,
         dit_quant=req.dit_quant,
         attn_quant=req.attn_quant,
         vae_enc_quant=req.vae_enc_quant,
@@ -3744,14 +4544,33 @@ def compile_video_plan(
 
     if use_window:
         w_rope = req.window_rope if req.window_rope in ("local", "global") else "local"
-        w_blend = req.window_blend if req.window_blend in ("auto", "pin", "average") else "auto"
-        cmd += ["--window-frames", str(wf), "--window-overlap", str(wo), "--window-rope", w_rope, "--window-blend", w_blend]
+        cmd += ["--window-frames", str(wf), "--window-overlap", str(wo), "--window-rope", w_rope, "--window-blend", valid_w_blend]
+    elif wsafe.get("single_pass_lock_wf", 0) > 0:
+        cmd += ["--window-frames", str(wsafe["single_pass_lock_wf"])]
+
+    for rm in refmod_entries:
+        cmd += ["--refmod", rm["spec"]]
 
     if submode == "fl2va":
         if req.first_frame.strip():
             cmd += ["--first-frame", req.first_frame.strip()]
         if req.last_frame.strip():
             cmd += ["--last-frame", req.last_frame.strip()]
+    elif submode == "inpaint":
+        cmd += ["--canvas", canvas_p or "<canvas_video>"]
+        mask_spec = _build_mask_cli_spec(mask_p, invert=req.mask_invert, grow=req.mask_grow, feather=req.mask_feather)
+        if mask_spec:
+            cmd += ["--mask", mask_spec]
+        cmd += ["--denoise", f"{denoise_val:g}"]
+        dd = (req.diff_diffusion or "auto").strip().lower()
+        if dd in ("auto", "on", "off") and (dd != "auto" or mask_spec):
+            cmd += ["--diff-diffusion", dd]
+        if req.facefix:
+            cmd += ["--facefix"]
+        if img_refs:
+            mp_cap = "0.92mp" if len(img_refs) <= 2 else "0.5mp"
+            for ip in img_refs:
+                cmd += ["--ref", f"{ip}:{mp_cap}"]
     elif submode == "multiref":
         ordered = img_refs + vid_refs + aud_refs
         mp_cap = "0.92mp" if len(img_refs) <= 2 else "0.5mp"
@@ -3760,6 +4579,12 @@ def compile_video_plan(
                 cmd += ["--ref", it]
             else:
                 cmd += ["--ref", f"{it}:{mp_cap}"]
+    elif submode == "shots":
+        if req.first_frame.strip():
+            cmd += ["--first-frame", req.first_frame.strip()]
+        if req.last_frame.strip():
+            cmd += ["--last-frame", req.last_frame.strip()]
+        cmd += ["--shots", shots_arg]
     else:
         if img_refs:
             cmd += ["--ref", f"{img_refs[0]}:0.92mp"]
@@ -3769,7 +4594,9 @@ def compile_video_plan(
     cmd += extra_tokens
     if "--preview" not in cmd:
         cmd += ["--preview", "on"]
-    cmd += ["--prompt", prompt_arg, "-o", out_path_str]
+    if submode != "shots":
+        cmd += ["--prompt", prompt_arg]
+    cmd += ["-o", out_path_str]
 
     has_hard_errors = any(c["severity"] == "error" and c["hard"] for c in conflicts)
     has_errors = any(c["severity"] == "error" for c in conflicts)
@@ -3786,6 +4613,9 @@ def compile_video_plan(
             "lora": effective_lora,
             "lora_family": infer_lora_family(effective_lora),
             "dwd_adapter": resolved_dwd,
+            "video_submode": submode,
+            "shots_count": len(norm_shots),
+            "refmods": [rm["spec"] for rm in refmod_entries],
             "size": target_size,
             "frames": frames,
             "cfg": eff_cfg,
@@ -3798,6 +4628,7 @@ def compile_video_plan(
             "audio_arg": audio_arg,
             "ref_cache": req.ref_cache,
             "attn_quant": req.attn_quant,
+            "gpu_limit": gpu_limit,
             "gpu_device": int(doc.get("gpu_device") or 0),
             "gpu_count": int(doc.get("gpu_count") or 1),
         },
@@ -3825,13 +4656,16 @@ def compile_swap_plan(
 ) -> dict[str, Any]:
     """Single source of truth for Video Swap (L0 -> L6 priority compiler + preview + execution)."""
     models_dir = cfg.get("models_dir", "")
+    extra_roots = _fallback_model_roots(cfg, doc)
     gpu_cc = int(doc.get("gpu_cc") or 0)
     tela_ver = str(doc.get("tela_version") or "")
     vram_gb = float(doc.get("vram_total_gb") or 0.0)
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
     commit_avail_gb = float(doc.get("commit_avail_gb") or 0.0)
     policy = cfg.get("vram_policy", "auto")
-    text_int4 = bool(cfg.get("text_int4", False))
+    text_quant = _normalize_text_quant(str(cfg.get("text_quant") or "auto"))
+    text_int4 = bool(cfg.get("text_int4", False) or text_quant == "int4")
+    gpu_limit = _normalize_gpu_limit(req.gpu_limit if req.gpu_limit is not None else cfg.get("gpu_limit"))
 
     swap_engine = (req.swap_engine or "ref2va").strip().lower()
     if swap_engine not in ("ref2va", "viggle_swap", "viggle_edit"):
@@ -3855,6 +4689,7 @@ def compile_swap_plan(
         prefer_role,
         gpu_cc=gpu_cc,
         allow_missing_for_preview=is_preview,
+        extra_roots=extra_roots,
     )
 
     conflicts, valid_knots = _validate_l0_l2_l3_common(
@@ -3866,6 +4701,7 @@ def compile_swap_plan(
         lora_mode=req.lora_mode,
         dwd_adapter="",
         dit_quant=req.dit_quant,
+        text_quant=text_quant,
         attn_quant=req.attn_quant,
         vae_dec_quant=req.vae_dec_quant,
         ref_cache=req.ref_cache,
@@ -3883,7 +4719,31 @@ def compile_swap_plan(
     )
 
     extra_imgs = [p.strip() for p in req.extra_ref_images if p.strip()][:6]
-    total_ref_imgs = 1 + len(extra_imgs)
+    role_raw = (req.role_image or "").strip()
+    has_role_raw = bool(role_raw)
+    raw_ref_imgs = (1 if (has_role_raw and role_raw != "<role_image>") else 0) + len(extra_imgs)
+    if is_preview and role_raw == "<role_image>":
+        raw_ref_imgs = 1 + len(extra_imgs)
+
+    scan_rm = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=gpu_cc, extra_roots=extra_roots) if models_dir else {}
+    refmod_entries = _parse_refmod_entries(req.refmods, scan_refmods=scan_rm.get("available_refmods"))
+    visual_refmods = sum(1 for rm in refmod_entries if rm["has_visual"])
+    total_ref_imgs = raw_ref_imgs + visual_refmods
+
+    if refmod_entries and not tela_version_at_least(tela_ver, (0, 5, 0)):
+        _add_conflict(conflicts, cid="refmod_requires_050", layer="L0", severity="error", hard=True, message=f"`--refmod` 潜空间模块需 tela v0.5.0+（当前为 tela {tela_ver}）。")
+    if gpu_limit >= 10 and not tela_version_at_least(tela_ver, (0, 4, 25)):
+        _add_conflict(conflicts, cid="gpu_limit_requires_0425", layer="L0", severity="warn", hard=False, message=f"GPU 功耗限流 (`--gpu-limit`) 需 tela v0.4.25+，当前引擎 {tela_ver} 将不识别该参数。")
+
+    if not is_preview and (raw_ref_imgs + visual_refmods) == 0:
+        _add_conflict(
+            conflicts,
+            cid="swap_ref_missing",
+            layer="L1",
+            severity="error",
+            hard=True,
+            message="请上传至少 1 张角色参考图（或在 v0.5.1+ 中挂载视觉 RefMod 模块）。",
+        )
 
     # Check Viggle Remake model availability & `--pins` validation
     pins_list: list[int] = []
@@ -3891,7 +4751,6 @@ def compile_swap_plan(
     eff_keyframe_until = max(0.0, min(1.0, float(req.keyframe_until if req.keyframe_until is not None else 0.9)))
     if is_remake:
         if models_dir:
-            scan_rm = scan_models_directory(Path(models_dir), gpu_cc=gpu_cc)
             has_match = any(d["filename"] == final_ckpt for d in scan_rm.get("available_dit", []))
             if not has_match:
                 _add_conflict(
@@ -3900,7 +4759,7 @@ def compile_swap_plan(
                     layer="L1",
                     severity="error",
                     hard=True,
-                    message=f"本机未安装 Viggle Remake 底座 `{final_ckpt}`，请先在「模型管家」勾选 Viggle Remake 下载。",
+                    message=f"本机未安装 Viggle Remake 底座 `{final_ckpt}`，请先在「模型管家」下载（v0.5.1 已有 11.8G INT4 轻量版）。",
                     fix_label="切回 Ref2VA 经典换人",
                     fix_patch={"swap_engine": "ref2va", "checkpoint": "auto"},
                 )
@@ -3918,14 +4777,14 @@ def compile_swap_plan(
             )
         elif pins_list:
             pins_csv = ",".join(str(x) for x in pins_list)
-            if len(pins_list) != total_ref_imgs:
+            if len(pins_list) != raw_ref_imgs:
                 _add_conflict(
                     conflicts,
                     cid="pins_count_mismatch",
                     layer="L3",
                     severity="error",
                     hard=True,
-                    message=f"关键帧号 (--pins {pins_csv}) 共有 {len(pins_list)} 个，但当前参考图共 {total_ref_imgs} 张；每个帧号须对应 1 张参考图。",
+                    message=f"关键帧号 (--pins {pins_csv}) 共有 {len(pins_list)} 个，但原始参考图共 {raw_ref_imgs} 张（注：RefMod 不占用 --pins 名额）；每个帧号须对应 1 张原始参考图。",
                     fix_label="清空关键帧号",
                     fix_patch={"pins": ""},
                 )
@@ -3992,6 +4851,8 @@ def compile_swap_plan(
         window_overlap=raw_wo,
         vram_policy=policy,
         text_int4=text_int4,
+        text_quant=text_quant,
+        text_encoder=req.text_encoder,
         vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
     )
@@ -3999,6 +4860,18 @@ def compile_swap_plan(
     use_window = bool(vplan["use_window"])
     wf = int(vplan["window_frames"])
     wo = int(vplan["window_overlap"])
+    valid_w_blend, w_blend_err = _parse_window_blend(req.window_blend)
+    if use_window and w_blend_err:
+        _add_conflict(
+            conflicts,
+            cid="invalid_window_blend",
+            layer="L4",
+            severity="error",
+            hard=True,
+            message=w_blend_err,
+            fix_label="切回自动融合",
+            fix_patch={"window_blend": "auto"},
+        )
 
     if req.window_mode == "manual" and (raw_wf != wf or raw_wo != wo):
         _add_conflict(
@@ -4125,6 +4998,8 @@ def compile_swap_plan(
         policy,
         gpu_cc=gpu_cc,
         text_int4=text_int4,
+        text_quant=text_quant,
+        gpu_limit=gpu_limit,
         dit_quant=req.dit_quant,
         attn_quant=req.attn_quant,
         vae_enc_quant=req.vae_enc_quant,
@@ -4174,7 +5049,7 @@ def compile_swap_plan(
         cmd += ["--ref-mask", req.ref_mask.strip()]
 
     img_cap = "0.92mp" if not extra_imgs else "0.6mp"
-    role_ref = req.role_image.strip() or "<role_image>"
+    role_ref = req.role_image.strip()
     out_mp = round((tw * th) / 1_000_000.0, 2)
     guide_mp = _resolve_guide_mp(
         req.guide_mp,
@@ -4186,13 +5061,19 @@ def compile_swap_plan(
     guide_ref_spec = f"{guide_input_path_str}:{guide_mp}mp" if guide_mp else guide_input_path_str
     eff_audio = final_audio or ("forced" if req.audio_mode in ("auto", "forced", "") else req.audio_mode)
 
+    for rm in refmod_entries:
+        cmd += ["--refmod", rm["spec"]]
+
     if is_remake:
-        # Official Viggle Remake `--remake on` expects [guide, sheets/pins] ref ordering
-        cmd += ["--ref", guide_ref_spec, "--ref", role_ref]
+        # Official Viggle Remake `--remake on`: guide first, then optional raw PNG sheets (0 raw sheets OK if visual RefMod present)
+        cmd += ["--ref", guide_ref_spec]
+        if role_ref:
+            cmd += ["--ref", role_ref]
         for ep in extra_imgs:
             cmd += ["--ref", ep]
     else:
-        cmd += ["--ref", f"{role_ref}:{img_cap}"]
+        if role_ref:
+            cmd += ["--ref", f"{role_ref}:{img_cap}"]
         for ep in extra_imgs:
             cmd += ["--ref", f"{ep}:0.5mp"]
         cmd += ["--ref", guide_ref_spec]
@@ -4215,8 +5096,17 @@ def compile_swap_plan(
 
     if use_window:
         w_rope = req.window_rope if req.window_rope in ("local", "global") else "local"
-        w_blend = req.window_blend if req.window_blend in ("auto", "pin", "average") else "auto"
-        cmd += ["--window-frames", str(wf), "--window-overlap", str(wo), "--window-rope", w_rope, "--window-blend", w_blend]
+        cmd += ["--window-frames", str(wf), "--window-overlap", str(wo), "--window-rope", w_rope, "--window-blend", valid_w_blend]
+    elif (
+        (req.window_mode or "auto").strip().lower() == "off"
+        and frames > 22
+        and (frames / 24.0) <= MAX_SAFE_SINGLE_PASS_SECONDS
+        and not vplan.get("stream_floor_tight")
+        and not vplan.get("commit_tight")
+        and not any(tok == "--window-frames" for tok in parse_extra_cli_args(req.extra_args))
+        and resolve_effective_vram_budget_gb(vram_gb, policy, vplan.get("vram_budget", "")) > 0
+    ):
+        cmd += ["--window-frames", str(ceil_h3_window_frames(frames))]
 
     extra_tokens = parse_extra_cli_args(req.extra_args)
     conflicts.extend(_audit_extra_cli_args(extra_tokens, gpu_cc, tela_version=tela_ver))
@@ -4250,9 +5140,11 @@ def compile_swap_plan(
             "ref_cache": req.ref_cache,
             "attn_quant": req.attn_quant,
             "swap_engine": swap_engine,
+            "refmods": [rm["spec"] for rm in refmod_entries],
             "pins": pins_csv,
             "keyframe_until": eff_keyframe_until if (is_remake and pins_csv) else 0.0,
             "guide_mp": guide_mp,
+            "gpu_limit": gpu_limit,
             "gpu_device": int(doc.get("gpu_device") or 0),
             "gpu_count": int(doc.get("gpu_count") or 1),
         },
@@ -4274,8 +5166,9 @@ def compile_image_plan(
     neg_prompt_arg: str = "",
     is_preview: bool = False,
 ) -> dict[str, Any]:
-    """Single source of truth for Still Image generation (L0 -> L6 priority compiler + preview + execution)."""
+    """Single source of truth for Still Image generation & Inpaint (L0 -> L6 priority compiler)."""
     models_dir = cfg.get("models_dir", "")
+    extra_roots = _fallback_model_roots(cfg, doc)
     size = IMAGE_SIZE_MAP.get((req.aspect, req.megapixels), "1536x2720")
     tw, th = [int(x) for x in size.split("x")]
     gpu_cc = int(doc.get("gpu_cc") or 0)
@@ -4284,31 +5177,45 @@ def compile_image_plan(
     vram_free_gb = float(doc.get("vram_free_gb") or 0.0)
     commit_avail_gb = float(doc.get("commit_avail_gb") or 0.0)
     policy = cfg.get("vram_policy", "auto")
-    text_int4 = bool(cfg.get("text_int4", False))
+    text_quant = _normalize_text_quant(str(cfg.get("text_quant") or "auto"))
+    text_int4 = bool(cfg.get("text_int4", False) or text_quant == "int4")
+    gpu_limit = _normalize_gpu_limit(req.gpu_limit if req.gpu_limit is not None else cfg.get("gpu_limit"))
+
+    submode = (req.image_submode or "standard").strip().lower()
+    if submode not in ("standard", "inpaint"):
+        submode = "standard"
+    canvas_p = (req.canvas_path or "").strip()
+    if canvas_p and submode != "inpaint":
+        submode = "inpaint"
+    is_inpaint = submode == "inpaint"
+    prefer_role = "ref2va" if is_inpaint else "image"
 
     final_ckpt, final_lora = resolve_auto_checkpoint_and_lora(
         models_dir,
         req.checkpoint,
         req.lora,
-        "image",
+        prefer_role,
         gpu_cc=gpu_cc,
         allow_missing_for_preview=is_preview,
+        extra_roots=extra_roots,
     )
     img_vae = (req.image_vae or "auto").strip()
     refs = [r.strip() for r in req.ref_images if r.strip()]
     if not refs and req.ref_image.strip():
         refs = [req.ref_image.strip()]
     refs = refs[:9]
+    refmod_entries = _parse_refmod_entries(req.refmods)
 
     conflicts, valid_knots = _validate_l0_l2_l3_common(
         task_kind="image",
-        submode="image",
+        submode=submode,
         effective_ckpt=final_ckpt,
         effective_lora=final_lora,
         lora2_file=req.lora2,
         lora_mode=req.lora_mode,
         dwd_adapter="",
         dit_quant=req.dit_quant,
+        text_quant=text_quant,
         attn_quant=req.attn_quant,
         vae_dec_quant="int8",
         sampler=req.sampler,
@@ -4322,6 +5229,25 @@ def compile_image_plan(
         models_dir=models_dir,
         expert_override=bool(req.expert_override),
     )
+
+    mask_p = (req.mask_path or "").strip()
+    denoise_val = float(req.denoise if req.denoise is not None else 0.75)
+    if is_inpaint:
+        if not tela_version_at_least(tela_ver, (0, 5, 0)):
+            _add_conflict(conflicts, cid="inpaint_requires_050", layer="L0", severity="error", hard=True, message=f"静帧局部重绘 (`--canvas`) 需 tela v0.5.0+（当前为 tela {tela_ver}）。")
+        if not canvas_p and not is_preview:
+            _add_conflict(conflicts, cid="inpaint_canvas_missing", layer="L1", severity="error", hard=True, message="静帧局部重绘模式请上传『待修改原图 (--canvas)』。")
+        if req.facefix and not mask_p and not is_preview:
+            _add_conflict(conflicts, cid="facefix_mask_missing", layer="L1", severity="error", hard=True, message="启用高清人脸/局部精修 (`--facefix`) 必须上传『黑白遮罩 (--mask)』。")
+        if not (0.0 < denoise_val <= 1.0):
+            _add_conflict(conflicts, cid="invalid_denoise", layer="L3", severity="error", hard=True, message="重绘强度 (`--denoise`) 必须在 (0, 1] 范围内。", fix_label="设为 0.75", fix_patch={"denoise": 0.75})
+        if infer_ckpt_role(final_ckpt) == "image":
+            _add_conflict(conflicts, cid="inpaint_image_requires_ref2va", layer="L3", severity="error", hard=False, message="静帧局部重绘 / FaceFix 需使用 `Ref2VA` 底座 + Pika LoRA，不能用 PDD H3-Image 底座。", fix_label="切回自动 Ref2VA 底座", fix_patch={"checkpoint": "auto", "lora": "auto"}, expert_override=bool(req.expert_override))
+
+    if refmod_entries and not tela_version_at_least(tela_ver, (0, 5, 0)):
+        _add_conflict(conflicts, cid="refmod_requires_050", layer="L0", severity="error", hard=True, message=f"`--refmod` 潜空间模块需 tela v0.5.0+（当前为 tela {tela_ver}）。")
+    if gpu_limit >= 10 and not tela_version_at_least(tela_ver, (0, 4, 25)):
+        _add_conflict(conflicts, cid="gpu_limit_requires_0425", layer="L0", severity="warn", hard=False, message=f"GPU 功耗限流 (`--gpu-limit`) 需 tela v0.4.25+。")
 
     vplan = evaluate_vram_and_window(
         vram_total_gb=vram_gb,
@@ -4345,6 +5271,8 @@ def compile_image_plan(
         window_overlap=39,
         vram_policy=policy,
         text_int4=text_int4,
+        text_quant=text_quant,
+        text_encoder=req.text_encoder,
         vram_budget_mode=str(cfg.get("vram_budget_mode") or "recommended"),
         vram_budget_custom_gb=float(cfg.get("vram_budget_custom_gb") or 0.0),
     )
@@ -4356,6 +5284,8 @@ def compile_image_plan(
         policy,
         gpu_cc=gpu_cc,
         text_int4=text_int4,
+        text_quant=text_quant,
+        gpu_limit=gpu_limit,
         dit_quant=req.dit_quant,
         attn_quant=req.attn_quant,
         cuda_graph=req.cuda_graph,
@@ -4395,6 +5325,19 @@ def compile_image_plan(
     ]
     if float(req.cfg or 1.0) > 1.0 and neg_prompt_arg:
         cmd += ["--prompt-neg", neg_prompt_arg]
+    for rm in refmod_entries:
+        cmd += ["--refmod", rm["spec"]]
+    if is_inpaint:
+        cmd += ["--canvas", canvas_p or "<canvas_image>"]
+        mask_spec = _build_mask_cli_spec(mask_p, invert=req.mask_invert, grow=req.mask_grow, feather=req.mask_feather)
+        if mask_spec:
+            cmd += ["--mask", mask_spec]
+        cmd += ["--denoise", f"{denoise_val:g}"]
+        dd = (req.diff_diffusion or "auto").strip().lower()
+        if dd in ("auto", "on", "off") and (dd != "auto" or mask_spec):
+            cmd += ["--diff-diffusion", dd]
+        if req.facefix:
+            cmd += ["--facefix"]
     if refs:
         mp_cap = "0.92mp" if len(refs) <= 2 else "0.5mp"
         for rp in refs:
@@ -4421,11 +5364,14 @@ def compile_image_plan(
             "ckpt_precision": infer_ckpt_precision(final_ckpt),
             "lora": final_lora,
             "lora_family": infer_lora_family(final_lora),
+            "image_submode": submode,
+            "refmods": [rm["spec"] for rm in refmod_entries],
             "size": size,
             "frames": 1,
             "cfg": float(req.cfg or 1.0),
             "use_window": False,
             "vram_budget": vplan["vram_budget"],
+            "gpu_limit": gpu_limit,
             "gpu_device": int(doc.get("gpu_device") or 0),
             "gpu_count": int(doc.get("gpu_count") or 1),
         },
@@ -4762,6 +5708,17 @@ class QuantizeReq(BaseModel):
     src_checkpoint: str
     format: str = "int4"  # int4 | nvfp4
     dst_filename: str = ""
+    category: str = "diffusion_models"  # diffusion_models | text_encoders
+
+
+class RefModBuildReq(BaseModel):
+    name: str
+    ref_items: list[str] = []
+    mask_path: str = ""
+    concept: str = "character"  # character | object | scene | motion | audio
+    description: str = ""
+    retention: str = "fully_preserved"
+    dtype: str = "bf16"  # bf16 | f16 | f32
 
 
 class SettingsReq(BaseModel):
@@ -4770,7 +5727,10 @@ class SettingsReq(BaseModel):
     vram_policy: str | None = None
     vram_budget_mode: str | None = None  # recommended | low | high | custom
     vram_budget_custom_gb: float | None = None
+    text_quant: str | None = None  # auto | int8 | int4 | w4a8 | nvfp4 | nvfp4a8
     text_int4: bool | None = None
+    gpu_limit: int | None = None  # 0=off | 10..100
+    comfyui_fallback: bool | None = None
     user_ui_mode: str | None = None
     llm_api_base: str | None = None
     llm_api_key: str | None = None
@@ -4857,6 +5817,7 @@ class PromptItemReq(BaseModel):
 
 
 class ImageGenReq(BaseModel):
+    image_submode: str = "standard"  # standard | inpaint
     checkpoint: str = "auto"
     lora: str = "none"
     lora_strength: float = 1.0
@@ -4868,13 +5829,23 @@ class ImageGenReq(BaseModel):
     dit_quant: str = "auto"
     attn_quant: str = "auto"
     cuda_graph: str = "auto"
-    prompt: str
+    prompt: str = ""
     prompt_neg: str = ""
     keep_raw_prompt: bool = False
     aspect: str = "9:16"
     megapixels: str = "4mp"
     ref_image: str = ""
     ref_images: list[str] = []
+    canvas_path: str = ""
+    mask_path: str = ""
+    mask_invert: bool = False
+    mask_grow: int = 0
+    mask_feather: int = 0
+    denoise: float = 0.75
+    diff_diffusion: str = "auto"
+    facefix: bool = False
+    refmods: list[Any] = []
+    gpu_limit: int | None = None
     sampler: str = "auto"
     steps: int = 0
     cfg: float = 1.0
@@ -4906,15 +5877,26 @@ class VideoGenReq(BaseModel):
     ref_cache: str = "off"  # off | auto | dna
     crf: int = 16
     pix_fmt: str = "yuv420p"
-    prompt: str
+    prompt: str = ""
     prompt_neg: str = ""
     keep_raw_prompt: bool = False
-    video_submode: str = "standard"  # standard | multiref | fl2va
+    video_submode: str = "standard"  # standard | multiref | fl2va | inpaint | shots
     ref_image: str = ""
     ref_items: list[str] = []
     first_frame: str = ""
     last_frame: str = ""
     audio_file: str = ""
+    canvas_path: str = ""
+    mask_path: str = ""
+    mask_invert: bool = False
+    mask_grow: int = 0
+    mask_feather: int = 0
+    denoise: float = 0.85
+    diff_diffusion: str = "auto"
+    facefix: bool = False
+    refmods: list[Any] = []
+    shots: list[dict[str, Any]] = []
+    gpu_limit: int | None = None
     aspect: str = "16:9"
     mp: str = "0.98"
     size: str = ""  # Optional fallback; aspect + mp takes priority when valid
@@ -4934,7 +5916,7 @@ class VideoGenReq(BaseModel):
     window_mode: str = "auto"  # auto | off | manual
     window_frames: int = 141
     window_overlap: int = 39
-    window_blend: str = "auto"  # auto | pin | average
+    window_blend: str = "auto"  # auto | pin[:carry] | average | warmup[:steps[:carry]]
     window_rope: str = "local"  # local | global
     audio_mode: str = "generate"  # generate | forced | custom_file | none
     seed: int = -1
@@ -4968,8 +5950,10 @@ class SwapGenReq(BaseModel):
     use_codecopsd: bool = False
     ref_tokens: str = "full"  # full | codec | pcrg
     ref_mask: str = ""
-    role_image: str
+    role_image: str = ""
     extra_ref_images: list[str] = []
+    refmods: list[Any] = []
+    gpu_limit: int | None = None
     guide_video: str
     role_desc: str = ""
     target_desc: str = ""
@@ -5072,10 +6056,11 @@ def api_status() -> dict[str, Any]:
     gpus = enumerate_nvidia_gpus()
     active_dev = get_active_gpu_device(cfg, gpus=gpus)
     drv_info = inspect_nvidia_driver(device=active_dev)
-    ffmpeg_path = find_tool("ffmpeg")
-    ffprobe_path = find_tool("ffprobe")
+    ffmpeg_caps = probe_ffmpeg_capabilities()
+    ffmpeg_path = ffmpeg_caps["ffmpeg_path"]
+    ffprobe_path = ffmpeg_caps["ffprobe_path"]
     doctor = run_tela_doctor(cfg.get("models_dir", ""), device=active_dev)
-    scan = scan_models_directory(models_path, gpu_cc=doctor.get("gpu_cc", 0))
+    scan = scan_models_directory(models_path, gpu_cc=doctor.get("gpu_cc", 0), extra_roots=_fallback_model_roots(cfg, doctor))
     # Never leak API key plaintext unnecessarily while indicating configured status
     safe_cfg = dict(cfg)
     safe_cfg["gpu_device"] = active_dev
@@ -5102,8 +6087,14 @@ def api_status() -> dict[str, Any]:
             "gpus": gpus,
             "active_gpu_device": active_dev,
             "cuda_visible_devices": os.environ.get("CUDA_VISIBLE_DEVICES", "").strip(),
-            "ffmpeg_ok": bool(ffmpeg_path and ffprobe_path),
+            "ffmpeg_ok": bool(ffmpeg_caps["ok"]),
             "ffmpeg_path": ffmpeg_path,
+            "ffprobe_path": ffprobe_path,
+            "ffmpeg_version": ffmpeg_caps["version"],
+            "ffmpeg_full_build": ffmpeg_caps["is_full_build"],
+            "ffmpeg_in_path": ffmpeg_caps["in_user_path"],
+            "ffmpeg_needs_upgrade": ffmpeg_caps["needs_upgrade"],
+            "ffmpeg_has_libx264": ffmpeg_caps["has_libx264"],
             "doctor": doctor,
             "vram_presets": compute_vram_budget_presets(
                 float(doctor.get("vram_total_gb") or 0.0),
@@ -5141,7 +6132,8 @@ def api_preview_cmd(req: PreviewCmdReq) -> dict[str, Any]:
         vreq = VideoGenReq(**{k: v for k, v in raw.items() if k in VideoGenReq.model_fields})
         plan = compile_video_plan(vreq, cfg, doc, is_preview=True)
     elif task_kind == "swap":
-        raw.setdefault("role_image", "<role_image>")
+        if not str(raw.get("role_image") or "").strip() and not (raw.get("refmods") or []):
+            raw["role_image"] = "<role_image>"
         raw.setdefault("guide_video", "<guide_video>")
         clip_dur = float(raw.pop("clip_duration", 0.0) or 0.0)
         sreq = SwapGenReq(**{k: v for k, v in raw.items() if k in SwapGenReq.model_fields})
@@ -5425,7 +6417,7 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
     cfg = load_config()
     if req.models_dir is not None and req.models_dir.strip():
         mdir = _resolve_comfy_models_dir(req.models_dir)
-        for sub in ("diffusion_models", "text_encoders", "vae", "loras"):
+        for sub in ("diffusion_models", "text_encoders", "vae", "loras", "refmods"):
             (mdir / sub).mkdir(parents=True, exist_ok=True)
         flatten_subfolders_with_hardlinks(mdir)
         set_persistent_env_models(str(mdir))
@@ -5439,8 +6431,17 @@ def api_save_settings(req: SettingsReq) -> dict[str, Any]:
         cfg["vram_budget_mode"] = req.vram_budget_mode
     if req.vram_budget_custom_gb is not None:
         cfg["vram_budget_custom_gb"] = max(0.0, round(float(req.vram_budget_custom_gb), 1))
-    if req.text_int4 is not None:
+    if req.text_quant is not None:
+        cfg["text_quant"] = _normalize_text_quant(req.text_quant)
+        cfg["text_int4"] = cfg["text_quant"] == "int4"
+    elif req.text_int4 is not None:
         cfg["text_int4"] = bool(req.text_int4)
+        cfg["text_quant"] = "int4" if cfg["text_int4"] else "auto"
+    if req.gpu_limit is not None:
+        cfg["gpu_limit"] = _normalize_gpu_limit(req.gpu_limit)
+    if req.comfyui_fallback is not None:
+        cfg["comfyui_fallback"] = bool(req.comfyui_fallback)
+        _invalidate_gpu_caches()
     if req.user_ui_mode in ("beginner", "pro"):
         cfg["user_ui_mode"] = req.user_ui_mode
     if req.llm_api_base is not None:
@@ -5839,20 +6840,46 @@ def _local_ai_search_roots() -> list[Path]:
 
 def _try_borrow_ffmpeg_from_paths(extra_roots: list[Path]) -> bool:
     if os.name != "nt":
-        return bool(find_tool("ffmpeg") and find_tool("ffprobe"))
-    for tool_stem in ("ffmpeg", "ffprobe"):
-        if not find_tool(tool_stem):
-            exe = f"{tool_stem}.exe"
-            for r in extra_roots:
-                if r and r.is_dir():
-                    try:
-                        found_exes = list(r.rglob(exe))
-                    except OSError:
-                        found_exes = []
-                    if found_exes:
-                        shutil.copy2(str(found_exes[0]), str(BIN_DIR / exe))
-                        break
-    return bool(find_tool("ffmpeg") and find_tool("ffprobe"))
+        return probe_ffmpeg_capabilities()["ok"]
+    caps = probe_ffmpeg_capabilities()
+    if caps["ok"] and caps["has_libx264"]:
+        return True
+    for r in extra_roots:
+        if not r or not r.is_dir():
+            continue
+        try:
+            candidates = list(r.rglob("ffmpeg.exe"))
+        except OSError:
+            candidates = []
+        for cand_ff in candidates:
+            cand_probe = cand_ff.with_name("ffprobe.exe")
+            if not cand_probe.is_file():
+                continue
+            ok_v, _ = _probe_exe_output(str(cand_ff), ["-version"])
+            ok_e, enc_out = _probe_exe_output(str(cand_ff), ["-hide_banner", "-encoders"])
+            ok_p, _ = _probe_exe_output(str(cand_probe), ["-version"])
+            if not (ok_v and ok_p and ok_e and "libx264" in enc_out):
+                continue
+            tmp_ff = BIN_DIR / "ffmpeg.exe.tmp_borrow"
+            tmp_fp = BIN_DIR / "ffprobe.exe.tmp_borrow"
+            try:
+                shutil.copy2(str(cand_ff), str(tmp_ff))
+                shutil.copy2(str(cand_probe), str(tmp_fp))
+                # Verify standalone portability in BIN_DIR (catches DLL-dependent non-static builds)
+                ok_standalone, enc_standalone = _probe_exe_output(str(tmp_ff), ["-hide_banner", "-encoders"])
+                ok_probe_standalone, _ = _probe_exe_output(str(tmp_fp), ["-version"])
+                if ok_standalone and ok_probe_standalone and "libx264" in enc_standalone:
+                    os.replace(str(tmp_ff), str(BIN_DIR / "ffmpeg.exe"))
+                    os.replace(str(tmp_fp), str(BIN_DIR / "ffprobe.exe"))
+                    return True
+            finally:
+                for leftover in (tmp_ff, tmp_fp):
+                    if leftover.exists():
+                        try:
+                            leftover.unlink()
+                        except OSError:
+                            pass
+    return False
 
 
 def _worker_fix_cublas() -> dict[str, Any]:
@@ -5907,15 +6934,17 @@ def api_fix_cublas() -> dict[str, Any]:
     return {"ok": True}
 
 
-def _download_file_stream(url: str, dst: Path, label: str) -> bool:
+def _download_file_stream(url: str, dst: Path, label: str, *, min_bytes: int = 10 * 1024 * 1024) -> bool:
     tmp = dst.with_suffix(dst.suffix + ".part")
     try:
-        with requests.get(url, stream=True, timeout=30) as resp:
+        headers = {"User-Agent": "Tela-Studio/0.4"}
+        with requests.get(url, stream=True, timeout=30, headers=headers) as resp:
             if not resp.ok:
+                TASKS.log(f"  ⚠ 源返回状态 {resp.status_code} ({label})")
                 return False
             total_bytes = int(resp.headers.get("content-length") or 0)
             done_bytes = 0
-            last_report_mb = -5
+            last_report_mb = -10
             with open(tmp, "wb") as f:
                 for chunk in resp.iter_content(chunk_size=1024 * 512):
                     if TASKS.cancel_flag:
@@ -5931,7 +6960,7 @@ def _download_file_stream(url: str, dst: Path, label: str) -> bool:
                             TASKS.log(f"  → 正在下载 {label}: {done_mb} MB / {total_bytes // (1024 * 1024)} MB")
                         else:
                             TASKS.log(f"  → 正在下载 {label}: {done_mb} MB")
-        if tmp.is_file() and tmp.stat().st_size > 10 * 1024 * 1024:
+        if tmp.is_file() and tmp.stat().st_size >= min_bytes:
             if dst.exists():
                 dst.unlink()
             tmp.replace(dst)
@@ -5949,27 +6978,100 @@ def _download_file_stream(url: str, dst: Path, label: str) -> bool:
     return False
 
 
-def _worker_fix_ffmpeg() -> dict[str, Any]:
-    if find_tool("ffmpeg") and find_tool("ffprobe"):
-        TASKS.log("✓ FFmpeg 与 FFprobe 音视频组件已就绪！")
-        return {"ok": True}
+FFMPEG_FULL_WINDOWS_SOURCES: tuple[tuple[str, str], ...] = (
+    (
+        "gh-proxy 镜像 (BtbN Full GPL)",
+        "https://gh-proxy.com/https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+    ),
+    (
+        "GitHub 官方 (BtbN Full GPL)",
+        "https://github.com/BtbN/FFmpeg-Builds/releases/download/latest/ffmpeg-master-latest-win64-gpl.zip",
+    ),
+    (
+        "Gyan.dev 官方 (FFmpeg Release Essentials)",
+        "https://www.gyan.dev/ffmpeg/builds/ffmpeg-release-essentials.zip",
+    ),
+)
 
-    if _try_borrow_ffmpeg_from_paths(_local_ai_search_roots()):
-        TASKS.log("✓ 已从本机现有环境自动关联 FFmpeg 与 FFprobe！")
-        return {"ok": True}
+
+def _extract_ffmpeg_zip_to_bin(zip_path: Path, bin_dir: Path) -> bool:
+    """Safely extract ffmpeg.exe, ffprobe.exe (and optional ffplay.exe) from an official zip archive."""
+    wanted = ("ffmpeg.exe", "ffprobe.exe", "ffplay.exe")
+    staged: dict[str, Path] = {}
+    try:
+        with zipfile.ZipFile(zip_path, "r") as zf:
+            members: dict[str, zipfile.ZipInfo] = {}
+            for info in zf.infolist():
+                if info.is_dir():
+                    continue
+                norm_name = info.filename.replace("\\", "/")
+                if norm_name.startswith("/") or ".." in Path(norm_name).parts:
+                    continue
+                base = Path(norm_name).name.lower()
+                if base in wanted and (base not in members or "/bin/" in norm_name.lower()):
+                    members[base] = info
+            if "ffmpeg.exe" not in members or "ffprobe.exe" not in members:
+                return False
+            bin_dir.mkdir(parents=True, exist_ok=True)
+            for base, info in members.items():
+                tmp_exe = bin_dir / f"{base}.new"
+                with zf.open(info, "r") as src, open(tmp_exe, "wb") as dst:
+                    shutil.copyfileobj(src, dst, length=1024 * 1024)
+                staged[base] = tmp_exe
+
+        ok_enc, enc_out = _probe_exe_output(str(staged["ffmpeg.exe"]), ["-hide_banner", "-encoders"])
+        ok_probe, _ = _probe_exe_output(str(staged["ffprobe.exe"]), ["-version"])
+        if not (ok_enc and ok_probe and "libx264" in enc_out):
+            return False
+
+        for base, tmp_exe in staged.items():
+            os.replace(str(tmp_exe), str(bin_dir / base))
+        return True
+    finally:
+        for tmp_exe in staged.values():
+            if tmp_exe.exists():
+                try:
+                    tmp_exe.unlink()
+                except OSError:
+                    pass
+
+
+def _worker_fix_ffmpeg(force_upgrade: bool = False) -> dict[str, Any]:
+    caps = probe_ffmpeg_capabilities()
+    if not force_upgrade and caps["ok"] and caps["has_libx264"] and caps["ffprobe_path"]:
+        ff_dir = Path(caps["ffmpeg_path"]).resolve().parent
+        path_added = add_dir_to_persistent_windows_path(ff_dir)
+        TASKS.log(
+            f"✓ FFmpeg 与 FFprobe 已就绪 ({caps['version'] or ff_dir})"
+            + ("，并已确认写入系统用户 PATH。" if path_added else "。")
+        )
+        return {"ok": True, **probe_ffmpeg_capabilities()}
+
+    if not force_upgrade and _try_borrow_ffmpeg_from_paths(_local_ai_search_roots()):
+        add_dir_to_persistent_windows_path(BIN_DIR)
+        caps_after = probe_ffmpeg_capabilities()
+        TASKS.log(f"✓ 已从本机现有环境自动关联完整 FFmpeg，并写入用户 PATH：{BIN_DIR}")
+        return {"ok": True, **caps_after}
 
     if os.name == "nt":
-        TASKS.log("⬇ 正在通过 HF-Mirror 拉取免安装绿色版 FFmpeg 与 FFprobe...")
-        for exe_name in ("ffmpeg.exe", "ffprobe.exe"):
-            stem = exe_name.replace(".exe", "")
-            if find_tool(stem):
-                continue
-            mirror_url = f"https://hf-mirror.com/lj1995/VoiceConversionWebUI/resolve/main/{exe_name}"
-            if _download_file_stream(mirror_url, BIN_DIR / exe_name, exe_name):
-                TASKS.log(f"  ✓ 组件已就位：{BIN_DIR / exe_name}")
-
-    if find_tool("ffmpeg") and find_tool("ffprobe"):
-        return {"ok": True}
+        archive_path = BIN_DIR / "ffmpeg_latest_win64.zip"
+        try:
+            for src_label, url in FFMPEG_FULL_WINDOWS_SOURCES:
+                TASKS.log(f"⬇ 正在下载最新完整版 FFmpeg ({src_label})...")
+                if _download_file_stream(url, archive_path, src_label, min_bytes=20 * 1024 * 1024):
+                    TASKS.log("⚙ 正在解压校验 ffmpeg.exe / ffprobe.exe / libx264 编码器...")
+                    if _extract_ffmpeg_zip_to_bin(archive_path, BIN_DIR):
+                        add_dir_to_persistent_windows_path(BIN_DIR)
+                        caps_new = probe_ffmpeg_capabilities()
+                        TASKS.log(f"✓ 最新完整版 FFmpeg 安装完成 ({caps_new['version']})，并已自动写入 Windows 用户 PATH！")
+                        return {"ok": True, **caps_new}
+                    TASKS.log("  ⚠ 解压校验未通过，尝试下一镜像源...")
+        finally:
+            if archive_path.exists():
+                try:
+                    archive_path.unlink()
+                except OSError:
+                    pass
 
     TASKS.log("尝试调用 winget 兜底安装 FFmpeg ...")
     rc = TASKS.run_cmd([
@@ -5982,15 +7084,21 @@ def _worker_fix_ffmpeg() -> dict[str, Any]:
         "--accept-package-agreements",
     ])
     refresh_windows_path()
-    if rc != 0 and not (find_tool("ffmpeg") and find_tool("ffprobe")):
-        raise RuntimeError("自动配置 FFmpeg 未成功，请检查网络连接后重试。")
-    TASKS.log(f"✓ FFmpeg 安装就绪：{find_tool('ffmpeg')}")
-    return {"ok": True}
+    caps_winget = probe_ffmpeg_capabilities()
+    if rc == 0 or caps_winget["ok"]:
+        if caps_winget.get("ffmpeg_path"):
+            add_dir_to_persistent_windows_path(Path(caps_winget["ffmpeg_path"]).resolve().parent)
+        caps_final = probe_ffmpeg_capabilities()
+        if caps_final["ok"]:
+            TASKS.log(f"✓ FFmpeg 安装就绪并已加入 PATH：{caps_final['ffmpeg_path']}")
+            return {"ok": True, **caps_final}
+    raise RuntimeError("自动配置完整版 FFmpeg 未成功，请检查网络连接后重试。")
 
 
 @app.post("/api/fix-ffmpeg")
-def api_fix_ffmpeg() -> dict[str, Any]:
-    TASKS.start_task("env_fix", "自动配置免安装 FFmpeg", _worker_fix_ffmpeg)
+def api_fix_ffmpeg(force: bool = Query(default=False)) -> dict[str, Any]:
+    title = "升级最新完整版 FFmpeg 并写入 PATH" if force else "自动配置完整版 FFmpeg 与 PATH"
+    TASKS.start_task("env_fix", title, lambda: _worker_fix_ffmpeg(force_upgrade=force))
     return {"ok": True}
 
 
@@ -6214,15 +7322,26 @@ def _auto_quant_dst_name(src_ckpt: str, fmt: str) -> str:
     return f"{stem}-local-{fmt}.safetensors"
 
 
-def _worker_quantize(models_dir: Path, src_ckpt: str, fmt: str, dst_name: str, gpu_device: int = 0, gpu_count: int = 1) -> dict[str, Any]:
-    src_path = models_dir / "diffusion_models" / src_ckpt
+def _worker_quantize(
+    models_dir: Path,
+    src_ckpt: str,
+    fmt: str,
+    dst_name: str,
+    gpu_device: int = 0,
+    gpu_count: int = 1,
+    category: str = "diffusion_models",
+) -> dict[str, Any]:
+    cat_sub = "text_encoders" if category == "text_encoders" else "diffusion_models"
+    src_path = models_dir / cat_sub / src_ckpt
     if not src_path.is_file():
         raise RuntimeError(f"找不到源模型：{src_path}")
     qfmt = "nvfp4" if fmt.lower().strip() == "nvfp4" else "int4"
     final_name = (dst_name or "").strip() or _auto_quant_dst_name(src_ckpt, qfmt)
     if not final_name.endswith(".safetensors"):
         final_name += ".safetensors"
-    dst_path = models_dir / "diffusion_models" / final_name
+    dst_dir = models_dir / cat_sub
+    dst_dir.mkdir(parents=True, exist_ok=True)
+    dst_path = dst_dir / final_name
     dev_flags = ["--device", str(max(0, int(gpu_device)))] if (gpu_device > 0 or gpu_count > 1) else []
     cmd = [
         str(TELA_EXE),
@@ -6237,11 +7356,11 @@ def _worker_quantize(models_dir: Path, src_ckpt: str, fmt: str, dst_name: str, g
         "-o",
         str(dst_path),
     ]
-    TASKS.log(f"执行本机 {qfmt.upper()} 权重压制：{src_ckpt} -> {final_name}")
+    TASKS.log(f"执行本机 {qfmt.upper()} 权重压制 ({cat_sub})：{src_ckpt} -> {final_name}")
     rc = TASKS.run_cmd(cmd)
     if rc != 0 or not dst_path.is_file():
         raise RuntimeError(f"本机压制 {qfmt.upper()} 未成功：{TASKS.last_tela_error() or '请查看实时日志'}")
-    return {"ok": True, "output_model": final_name, "format": qfmt}
+    return {"ok": True, "output_model": final_name, "format": qfmt, "category": cat_sub}
 
 
 @app.post("/api/quantize")
@@ -6251,6 +7370,7 @@ def api_quantize(req: QuantizeReq) -> dict[str, Any]:
     if not cfg.get("models_dir"):
         raise HTTPException(status_code=400, detail="尚未配置模型目录")
     qfmt = "nvfp4" if (req.format or "").lower().strip() == "nvfp4" else "int4"
+    cat = "text_encoders" if (req.category or "").strip().lower() == "text_encoders" else "diffusion_models"
     doc = run_tela_doctor(cfg["models_dir"])
     if qfmt == "nvfp4" and doc["gpu_cc"] > 0 and doc["gpu_cc"] < 120:
         raise HTTPException(status_code=400, detail=f"NVFP4 仅支持 RTX 50 系 (sm_120+)，当前显卡为 sm_{doc['gpu_cc']}，请选择 INT4。")
@@ -6265,8 +7385,81 @@ def api_quantize(req: QuantizeReq) -> dict[str, Any]:
         dst_name,
         int(doc.get("gpu_device") or 0),
         int(doc.get("gpu_count") or 1),
+        cat,
     )
-    return {"ok": True, "dst_filename": dst_name}
+    return {"ok": True, "dst_filename": dst_name, "category": cat}
+
+
+def _worker_build_refmod(req: RefModBuildReq, cfg: dict[str, Any], doc: dict[str, Any]) -> dict[str, Any]:
+    models_dir = Path(cfg["models_dir"])
+    refmod_dir = models_dir / "refmods"
+    refmod_dir.mkdir(parents=True, exist_ok=True)
+    raw_name = re.sub(r"[^A-Za-z0-9_.-]", "_", (req.name or "").strip())
+    if not raw_name:
+        raise RuntimeError("请填写有效的 RefMod 模块名称（英文、数字或下划线）。")
+    stem = raw_name[:-12] if raw_name.lower().endswith(".safetensors") else raw_name
+    out_file = refmod_dir / f"{stem}.safetensors"
+
+    items = [x.strip() for x in (req.ref_items or []) if x.strip()]
+    if not items:
+        raise RuntimeError("请至少选择 1 个参考图像、视频或音频来编译 RefMod。")
+    for it in items:
+        if not Path(it).is_file():
+            raise RuntimeError(f"找不到参考素材：{it}")
+
+    cmd = [
+        str(TELA_EXE),
+        "refmod",
+        *_device_cli_flags(doc, cfg),
+        "--models",
+        str(models_dir),
+    ]
+    for it in items:
+        if _is_video_path(it) or _is_audio_path(it):
+            cmd += ["--ref", it]
+        else:
+            cmd += ["--ref", f"{it}:1mp"]
+    if req.mask_path and req.mask_path.strip():
+        cmd += ["--mask", req.mask_path.strip()]
+    concept = (req.concept or "").strip().lower()
+    if concept in ("character", "object", "scene", "motion", "audio"):
+        cmd += ["--concept", concept]
+    if req.description and req.description.strip():
+        cmd += ["--description", req.description.strip()]
+    retention = (req.retention or "").strip()
+    if retention:
+        cmd += ["--retention", retention]
+    dtype = (req.dtype or "bf16").strip().lower()
+    if dtype in ("f32", "f16", "bf16"):
+        cmd += ["--dtype", dtype]
+    cmd += ["--name", stem, "-o", stem]
+
+    TASKS.log(f"正在预编码 RefMod 潜空间模块：{stem} (素材={len(items)}) ...")
+    rc = TASKS.run_cmd(cmd, env=_tela_runtime_env(cfg))
+    if rc != 0 or not out_file.is_file():
+        raise RuntimeError(f"编译 RefMod 失败：{TASKS.last_tela_error() or '请查看实时日志'}")
+    return {"ok": True, "refmod_name": stem, "filename": out_file.name}
+
+
+@app.post("/api/refmod")
+def api_build_refmod(req: RefModBuildReq) -> dict[str, Any]:
+    cfg = load_config()
+    if not cfg.get("models_dir"):
+        raise HTTPException(status_code=400, detail="尚未配置模型目录")
+    doc = run_tela_doctor(cfg["models_dir"])
+    if not tela_version_at_least(str(doc.get("tela_version") or ""), (0, 5, 0)):
+        raise HTTPException(status_code=400, detail="构建 RefMod 潜空间模块需 tela v0.5.0+。")
+    if not [x for x in (req.ref_items or []) if x.strip()]:
+        raise HTTPException(status_code=400, detail="请至少选择 1 个参考素材。")
+    TASKS.start_task(
+        "refmod",
+        f"编译 RefMod 模块 ({req.name.strip()})",
+        _worker_build_refmod,
+        req,
+        cfg,
+        doc,
+    )
+    return {"ok": True}
 
 
 # ==============================================================================
@@ -6431,6 +7624,40 @@ def _llm_models_url(base_url: str) -> str:
     return url
 
 
+def _post_chat_completion(url: str, *, headers: dict[str, str], payload: dict[str, Any], timeout: int | float) -> requests.Response:
+    """Adapt once per rejected option (max_completion_tokens / temperature); other errors return unchanged."""
+    body = dict(payload)
+    if (
+        urlparse(url).hostname == "api.openai.com"
+        and "max_tokens" in body
+        and re.match(r"^(?:gpt-[5-9]|o[1-9])(?:[.-]|$)", str(body.get("model", "")))
+    ):
+        body["max_completion_tokens"] = body.pop("max_tokens")
+    while True:
+        response = requests.post(url, headers=headers, json=body, timeout=timeout)
+        if response.status_code != 400:
+            return response
+        try:
+            data = response.json()
+        except ValueError:
+            return response
+        error = data.get("error") if isinstance(data, dict) else None
+        if not isinstance(error, dict):
+            return response
+        param = error.get("param")
+        message_text = str(error.get("message", "")).lower()
+        if param == "max_tokens" and param in body and "max_completion_tokens" in message_text:
+            body["max_completion_tokens"] = body.pop(param)
+        elif param == "temperature" and param in body and (
+            error.get("code") in ("unsupported_parameter", "unsupported_value")
+            or "not supported" in message_text
+            or "does not support" in message_text
+        ):
+            body.pop(param)
+        else:
+            return response
+
+
 def _llm_headers(api_key: str) -> dict[str, str]:
     headers = {"Content-Type": "application/json"}
     k = api_key.strip()
@@ -6580,10 +7807,10 @@ def api_llm_test(req: LlmTestReq) -> dict[str, Any]:
 
     t0 = time.monotonic()
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             _llm_chat_url(base),
             headers=_llm_headers(key),
-            json={"model": model, "messages": [{"role": "user", "content": "Reply with OK only."}], "max_tokens": 64, "temperature": 0},
+            payload={"model": model, "messages": [{"role": "user", "content": "Reply with OK only."}], "max_tokens": 64, "temperature": 0},
             timeout=30,
         )
     except requests.exceptions.Timeout as exc:
@@ -6680,10 +7907,10 @@ def api_analyze_media(req: AnalyzeMediaReq) -> dict[str, Any]:
         ]
 
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             _llm_chat_url(cfg["llm_api_base"]),
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
+            payload={
                 "model": model_name,
                 "messages": [
                     {"role": "system", "content": sys_prompt},
@@ -6852,10 +8079,10 @@ def api_ai_write_prompt(req: AiWritePromptReq) -> dict[str, Any]:
         content.append({"type": "image_url", "image_url": {"url": uri}})
 
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             _llm_chat_url(cfg["llm_api_base"]),
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
+            payload={
                 "model": model_name,
                 "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": content}],
                 "temperature": 0.35,
@@ -6927,6 +8154,18 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
                 f"{type_hint}{turnaround_hint}{extra_hint}"
                 f"Start with 'Replace {target_subject} in <Video 1> with the character from <Picture 1>', repeating the same actions. {bg_clause} Output ONLY the prompt."
             )
+    elif req.mode == "viggle_edit":
+        extra_hint = (
+            f"Reference additional details from {', '.join(f'<Picture {i}>' for i in range(2, req.extra_ref_count + 2))}. "
+            if req.extra_ref_count > 0
+            else ""
+        )
+        sys_prompt = (
+            "You are a video editing prompt engineer for Viggle Remake (sfumato-ai/tela). "
+            f"{extra_hint}Rewrite the user's video edit instruction into a clear, concise English instruction "
+            "describing the exact visual edit while preserving camera motion, lighting consistency, and any <Picture N> / <Video 1> tags. "
+            "Output ONLY the prompt text with no markdown fences."
+        )
     elif req.mode == "image":
         sys_prompt = (
             "You are the official prompt engineer for sfumato-ai/tela MiniMax-H3-Image photography. "
@@ -6951,10 +8190,10 @@ def api_polish_prompt(req: PolishPromptReq) -> dict[str, Any]:
         )
 
     try:
-        resp = requests.post(
+        resp = _post_chat_completion(
             base_url,
             headers=_llm_headers(cfg.get("llm_api_key", "")),
-            json={
+            payload={
                 "model": cfg.get("llm_model") or "deepseek-chat",
                 "messages": [{"role": "system", "content": sys_prompt}, {"role": "user", "content": text}],
                 "temperature": 0.35,
@@ -7186,6 +8425,8 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     refs = refs[:9]
 
     prompt = req.prompt.strip()
+    if not prompt and (req.image_submode or "").strip().lower() == "inpaint" and req.facefix:
+        prompt = "Restore crisp natural facial details matching surrounding skin tone and lighting"
     if refs and not req.keep_raw_prompt and "<Picture" not in prompt and not _is_complete_prompt(prompt):
         if len(refs) == 1:
             prompt = f"Portrait of the character from <Picture 1>, {prompt}"
@@ -7215,10 +8456,12 @@ def _worker_gen_image(req: ImageGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     final_lora = eff["lora"]
     is_h3_img = "image" in final_ckpt.lower()
     if is_h3_img:
-        TASKS.log(f"执行超清生图 ({size}, 命中默认原生 H3-Image 底座: {final_ckpt}, 参考图={len(refs)}) ...")
+        TASKS.log(f"执行超清生图 ({size}, 命中原生 H3-Image 底座: {final_ckpt}, 参考图={len(refs)}) ...")
+    elif (req.image_submode or "standard").strip().lower() == "inpaint":
+        TASKS.log(f"执行静帧局部重绘 / FaceFix ({size}, 底座: {final_ckpt}, denoise={req.denoise:g}) ...")
     else:
-        TASKS.log(f"执行超清生图 ({size}, 未检测到 H3-Image 底座，已自动降级使用视频底座出单帧: {final_ckpt}, 参考图={len(refs)}) ...")
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+        TASKS.log(f"执行超清生图 ({size}, 底座: {final_ckpt}, 参考图={len(refs)}) ...")
+    rc = TASKS.run_cmd(plan["cmd"], env=_tela_runtime_env(cfg), capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"生图失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
@@ -7258,20 +8501,32 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     out_rel = out_path.resolve().relative_to(vid_root.resolve()).as_posix()
     out_url = outputs_url(out_path, OUTPUT_DIR) or f"/outputs/videos/{out_rel}"
 
-    submode = req.video_submode or "standard"
+    submode = (req.video_submode or "standard").strip().lower()
     items = [x.strip() for x in req.ref_items if x.strip()]
+    canvas_p = (req.canvas_path or "").strip()
 
-    # Audio resolution with short-video forced-audio protection
+    # Audio resolution with multi-video, inpaint canvas, and short-video forced-audio protection
     eff_req = req
+    audio_resolved = ""
     if req.audio_mode == "custom_file":
         if req.audio_file.strip() and Path(req.audio_file.strip()).is_file():
             if Path(req.audio_file.strip()).suffix.lower() == ".aac":
                 raise RuntimeError("外挂音轨不支持 .aac，请换用 .wav / .mp3 / .m4a / .flac / .ogg。")
         else:
             eff_req = req.model_copy(update={"audio_mode": "generate"})
+    elif submode == "inpaint" and req.audio_mode in ("auto", "forced"):
+        if canvas_p and Path(canvas_p).is_file() and probe_media_file(Path(canvas_p)).get("has_audio"):
+            audio_resolved = canvas_p
+        else:
+            eff_req = req.model_copy(update={"audio_mode": "generate"})
+            TASKS.log("提示：重绘底板无音轨，已自动切换为 AI 同步音频 (generate)。")
     elif req.audio_mode == "forced":
         cand_vids = [p for p in items if _is_video_path(p)]
-        if cand_vids:
+        cand_auds = [p for p in items if _is_audio_path(p)]
+        if len(cand_vids) > 1 and not cand_auds:
+            TASKS.log("提示：多视频参考下未指定独立音轨，已自动切换为 AI 同步音频 (generate)。")
+            eff_req = req.model_copy(update={"audio_mode": "generate"})
+        elif cand_vids:
             vmeta = probe_media_file(Path(cand_vids[0]))
             if not vmeta.get("has_audio"):
                 TASKS.log("提示：参考视频无音轨，已自动切换为 AI 同步立体声 (generate)。")
@@ -7286,12 +8541,11 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
     prompt = req.prompt.strip()
     if submode == "multiref":
         img_refs = [x for x in items if not _is_video_path(x) and not _is_audio_path(x)][:9]
-        vid_refs = [x for x in items if _is_video_path(x)][:1]
+        vid_refs = [x for x in items if _is_video_path(x)][:16]
         aud_refs = [x for x in items if _is_audio_path(x)][:1]
         if not req.keep_raw_prompt and "<Picture" not in prompt and "<Video" not in prompt and "<Audio" not in prompt and not _is_complete_prompt(prompt):
             tags = [f"<Picture {i}>" for i in range(1, len(img_refs) + 1)]
-            if vid_refs:
-                tags.append("<Video 1>")
+            tags += [f"<Video {i}>" for i in range(1, len(vid_refs) + 1)]
             if aud_refs:
                 tags.append("<Audio 1>")
             prompt = f"Using multimodal references ({', '.join(tags)}): {prompt}"
@@ -7299,7 +8553,20 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         if not req.keep_raw_prompt and "<Picture 1>" not in prompt and not _is_complete_prompt(prompt):
             prompt = f"Animate <Picture 1>: {prompt}"
 
-    pfile = _write_utf8_prompt_file("vid", prompt)
+    shots_arg = "@storyboard.json"
+    prompt_arg = "@prompt.txt"
+    if submode == "shots":
+        norm_shots, shot_errs = _normalize_shots_payload(req.shots)
+        if shot_errs or not norm_shots:
+            raise RuntimeError("故事板参数无效：" + ("；".join(shot_errs) if shot_errs else "至少需要 1 个分镜"))
+        shots_file = OUTPUT_DIR / "cache" / f"vid_{ts}_shots.json"
+        shots_file.write_text(json.dumps({"shots": norm_shots}, ensure_ascii=False, indent=2), encoding="utf-8")
+        shots_arg = f"@{shots_file}"
+        TASKS.log(f"[SHOTS JSON] 已生成 {len(norm_shots)} 镜连续故事板：{shots_file.name}")
+    else:
+        pfile = _write_utf8_prompt_file("vid", prompt)
+        prompt_arg = f"@{pfile}"
+
     neg_arg = ""
     if float(req.cfg or 1.0) > 1.0 and req.prompt_neg.strip():
         neg_file = _write_utf8_prompt_file("vid_neg", req.prompt_neg)
@@ -7310,8 +8577,10 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         cfg,
         doc,
         out_path_str=str(out_path),
-        prompt_arg=f"@{pfile}",
+        prompt_arg=prompt_arg,
         neg_prompt_arg=neg_arg,
+        shots_arg=shots_arg,
+        audio_resolved=audio_resolved,
         is_preview=False,
     )
     _raise_if_plan_blocked(plan)
@@ -7323,7 +8592,7 @@ def _worker_gen_video(req: VideoGenReq, cfg: dict[str, Any], doc: dict[str, Any]
         TASKS.log(f"▶ 启用长视频 Context Window 分窗渲染 (窗口={eff['window_frames']}帧, 重叠={eff['window_overlap']}帧)")
 
     TASKS.log(f"执行视频渲染 (子模式={submode}, 底座={effective_ckpt}, 尺寸={target_size}, 目标={req.seconds:g}秒 → 对齐 {frames}帧/{frames/24.0:.2f}秒) ...")
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = TASKS.run_cmd(plan["cmd"], env=_tela_runtime_env(cfg), capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"视频生成失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
@@ -7356,10 +8625,15 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
     if not ffmpeg:
         raise RuntimeError("未检测到 FFmpeg，请先在顶部『模型管家』一键配置 FFmpeg。")
 
-    role_p = Path(req.role_image.strip())
+    role_raw = (req.role_image or "").strip()
+    role_p = Path(role_raw) if role_raw else None
     guide_p = Path(req.guide_video.strip())
-    if not role_p.is_file():
-        raise RuntimeError(f"找不到角色参考图：{role_p}")
+    has_visual_refmod = any(rm.get("has_visual") for rm in _parse_refmod_entries(req.refmods))
+    if role_raw:
+        if not role_p or not role_p.is_file():
+            raise RuntimeError(f"找不到角色参考图：{role_raw}")
+    elif not has_visual_refmod:
+        raise RuntimeError("请上传角色参考图（或在 v0.5.1+ 中挂载视觉 RefMod 模块）。")
     if not guide_p.is_file():
         raise RuntimeError(f"找不到原动作视频：{guide_p}")
 
@@ -7489,7 +8763,7 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
 
     eng_tag = "Viggle 视频编辑" if is_viggle_edit else ("Viggle 换人" if (req.swap_engine or "").strip().lower() == "viggle_swap" else "Tela 角色替换")
     TASKS.log(f"第 2/2 步：启动 {eng_tag} ({target_size}, 片段={clip_dur:.1f}s) ...")
-    rc = TASKS.run_cmd(plan["cmd"], env={"TELA_PREVIEW_PROTO": "ansi", "TERM": "xterm-256color", "NO_COLOR": ""}, capture_tela_hud=True)
+    rc = TASKS.run_cmd(plan["cmd"], env=_tela_runtime_env(cfg), capture_tela_hud=True)
     if rc != 0 or not out_path.is_file():
         raise RuntimeError(f"换人渲染失败：{TASKS.last_tela_error() or '请点击上方日志查看详情'}")
 
@@ -7521,8 +8795,15 @@ def _worker_gen_swap(req: SwapGenReq, cfg: dict[str, Any], doc: dict[str, Any]) 
 # ==============================================================================
 def _render_task_base_title(kind: str, req: Any) -> str:
     if kind == "image":
+        if (getattr(req, "image_submode", "standard") or "standard").strip().lower() == "inpaint":
+            return "局部重绘 / FaceFix 图像"
         return "生成超清图像"
     if kind == "video":
+        vsub = (getattr(req, "video_submode", "standard") or "standard").strip().lower()
+        if vsub == "shots":
+            return f"多镜头故事板连拍 ({len(getattr(req, 'shots', None) or [])}镜)"
+        if vsub == "inpaint":
+            return f"视频局部重绘 ({req.seconds:g}秒)"
         frames = seconds_to_h3_frames(req.seconds)
         return f"生成 {req.seconds:g} 秒 ({frames}帧) 有声视频"
     eng = (getattr(req, "swap_engine", "ref2va") or "ref2va").strip().lower()
@@ -7754,7 +9035,11 @@ def _build_mcp_bridge() -> McpBridge:
         cfg = load_config()
         models_dir = cfg.get("models_dir", "")
         doc = get_cached_doctor(models_dir, max_age=10.0)
-        scan = scan_models_directory(Path(models_dir) if models_dir else None, gpu_cc=doc.get("gpu_cc", 0))
+        scan = scan_models_directory(
+            Path(models_dir) if models_dir else None,
+            gpu_cc=doc.get("gpu_cc", 0),
+            extra_roots=_fallback_model_roots(cfg, doc),
+        )
         q = QUEUE_CTRL.snapshot(sanitize_paths=True)
         return {
             "studio_version": STUDIO_VERSION,
@@ -7763,6 +9048,7 @@ def _build_mcp_bridge() -> McpBridge:
             "vram_total_gb": doc.get("vram_total_gb", 0.0),
             "vram_free_gb": doc.get("vram_free_gb", 0.0),
             "tela_version": doc.get("tela_version", ""),
+            "tela_caps": doc.get("tela_caps") or {},
             "ready_for_image": bool(scan.get("ready_for_image")),
             "ready_for_video": bool(scan.get("ready_for_video")),
             "ready_for_swap": bool(scan.get("ready_for_swap")),
@@ -7770,7 +9056,9 @@ def _build_mcp_bridge() -> McpBridge:
             "has_viggle_remake_swap": bool(scan.get("has_viggle_remake_swap")),
             "has_viggle_remake_edit": bool(scan.get("has_viggle_remake_edit")),
             "checkpoints": [d.get("filename", "") for d in (scan.get("available_dit") or []) if d.get("filename")],
+            "text_encoders": [t.get("filename", "") for t in (scan.get("available_text_encoders") or []) if t.get("filename")],
             "loras": [l.get("filename", "") for l in (scan.get("available_loras") or []) if l.get("filename")],
+            "refmods": [r.get("name", "") for r in (scan.get("available_refmods") or []) if r.get("name")],
             "queue_active": q.get("active") is not None,
             "queue_pending_count": q.get("pending_count", 0),
             "queue_paused": bool(q.get("paused")),
@@ -7782,7 +9070,10 @@ def _build_mcp_bridge() -> McpBridge:
             raise RuntimeError("请先在宿主机 Tela Studio 配置模型目录")
         doc = run_tela_doctor(cfg["models_dir"])
         refs = [_resolve_id(mid) for mid in (args.get("ref_media_ids") or [])[:9]]
+        canvas_p = _resolve_id(str(args["canvas_media_id"])) if args.get("canvas_media_id") else ""
+        mask_p = _resolve_id(str(args["mask_media_id"])) if args.get("mask_media_id") else ""
         req = ImageGenReq(
+            image_submode="inpaint" if canvas_p or args.get("submode") == "inpaint" else "standard",
             prompt=str(args.get("prompt") or "").strip(),
             aspect=str(args.get("aspect") or "9:16"),
             megapixels=str(args.get("megapixels") or "4mp"),
@@ -7796,6 +9087,16 @@ def _build_mcp_bridge() -> McpBridge:
             batch_count=int(args.get("count") or 1),
             batch_seed_mode=str(args.get("seed_mode") or "random"),
             ref_images=refs,
+            canvas_path=canvas_p,
+            mask_path=mask_p,
+            mask_invert=bool(args.get("mask_invert", False)),
+            mask_grow=int(args.get("mask_grow") or 0),
+            mask_feather=int(args.get("mask_feather") or 0),
+            denoise=float(args.get("denoise") if args.get("denoise") is not None else 0.75),
+            diff_diffusion=str(args.get("diff_diffusion") or "auto"),
+            facefix=bool(args.get("facefix", False)),
+            refmods=list(args.get("refmods") or []),
+            gpu_limit=int(args["gpu_limit"]) if args.get("gpu_limit") is not None else None,
             extra_args="",
         )
         res = _enqueue_render_batch("image", req, cfg, doc, source="mcp")
@@ -7812,12 +9113,14 @@ def _build_mcp_bridge() -> McpBridge:
         doc = run_tela_doctor(cfg["models_dir"])
         submode_raw = str(args.get("submode") or "single").strip().lower()
         submode = "standard" if submode_raw == "single" else submode_raw
-        if submode not in ("standard", "multiref", "fl2va"):
+        if submode not in ("standard", "multiref", "fl2va", "inpaint", "shots"):
             submode = "standard"
         single_p = _resolve_id(args["single_media_id"]) if args.get("single_media_id") else ""
         first_p = _resolve_id(args["first_media_id"]) if args.get("first_media_id") else ""
         last_p = _resolve_id(args["last_media_id"]) if args.get("last_media_id") else ""
-        ref_items = [_resolve_id(mid) for mid in (args.get("ref_media_ids") or [])[:11]]
+        canvas_p = _resolve_id(str(args["canvas_media_id"])) if args.get("canvas_media_id") else ""
+        mask_p = _resolve_id(str(args["mask_media_id"])) if args.get("mask_media_id") else ""
+        ref_items = [_resolve_id(mid) for mid in (args.get("ref_media_ids") or [])[:26]]
         req = VideoGenReq(
             prompt=str(args.get("prompt") or "").strip(),
             video_submode=submode,
@@ -7837,6 +9140,17 @@ def _build_mcp_bridge() -> McpBridge:
             first_frame=first_p,
             last_frame=last_p,
             ref_items=ref_items,
+            canvas_path=canvas_p,
+            mask_path=mask_p,
+            mask_invert=bool(args.get("mask_invert", False)),
+            mask_grow=int(args.get("mask_grow") or 0),
+            mask_feather=int(args.get("mask_feather") or 0),
+            denoise=float(args.get("denoise") if args.get("denoise") is not None else 0.85),
+            diff_diffusion=str(args.get("diff_diffusion") or "auto"),
+            facefix=bool(args.get("facefix", False)),
+            refmods=list(args.get("refmods") or []),
+            window_blend=str(args.get("window_blend") or "auto"),
+            gpu_limit=int(args["gpu_limit"]) if args.get("gpu_limit") is not None else None,
             extra_args="",
         )
         res = _enqueue_render_batch("video", req, cfg, doc, source="mcp")
@@ -7851,7 +9165,7 @@ def _build_mcp_bridge() -> McpBridge:
         if not cfg.get("models_dir"):
             raise RuntimeError("请先在宿主机 Tela Studio 配置模型目录")
         doc = run_tela_doctor(cfg["models_dir"])
-        role_p = _resolve_id(str(args.get("role_media_id") or ""))
+        role_p = _resolve_id(str(args["role_media_id"])) if str(args.get("role_media_id") or "").strip() else ""
         vid_p = _resolve_id(str(args.get("video_media_id") or ""))
         extra_p = [_resolve_id(mid) for mid in (args.get("extra_media_ids") or [])[:6]]
         req = SwapGenReq(
@@ -7859,6 +9173,7 @@ def _build_mcp_bridge() -> McpBridge:
             role_image=role_p,
             guide_video=vid_p,
             extra_ref_images=extra_p,
+            refmods=list(args.get("refmods") or []),
             target_desc=str(args.get("target_desc") or ""),
             role_desc=str(args.get("role_desc") or ""),
             custom_prompt=str(args.get("custom_prompt") or ""),
@@ -7872,6 +9187,8 @@ def _build_mcp_bridge() -> McpBridge:
             batch_seed_mode=str(args.get("seed_mode") or "random"),
             pins=str(args.get("pins") or ""),
             keyframe_until=float(args.get("keyframe_until") if args.get("keyframe_until") is not None else 0.9),
+            window_blend=str(args.get("window_blend") or "auto"),
+            gpu_limit=int(args["gpu_limit"]) if args.get("gpu_limit") is not None else None,
             extra_args="",
         )
         res = _enqueue_render_batch("swap", req, cfg, doc, source="mcp")

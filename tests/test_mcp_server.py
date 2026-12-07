@@ -402,7 +402,10 @@ class McpHttpAndJsonRpcTests(unittest.TestCase):
         self.auth_headers = {"Authorization": f"Bearer {self.token}"}
 
     def tearDown(self):
-        self._td.cleanup()
+        try:
+            self.client.close()
+        finally:
+            self._td.cleanup()
 
     def _rpc(self, method: str, params: dict | None = None, req_id: int | None = 1, headers: dict | None = None):
         body: dict = {"jsonrpc": "2.0", "method": method}
@@ -811,6 +814,78 @@ class McpHttpAndJsonRpcTests(unittest.TestCase):
         r_mp4 = self.client.get("/artifacts/video/vid_001.mp4", headers=self.auth_headers)
         self.assertEqual(r_mp4.status_code, 200)
         self.assertEqual(r_mp4.content, b"\x00\x00\x00\x18ftypmp42")
+
+    def test_v051_mcp_tools_inpaint_refmods_and_security(self):
+        # Still inpaint with managed canvas/mask + bare refmods + gpu_limit
+        img_inp = self._rpc(
+            "tools/call",
+            {
+                "name": "submit_image",
+                "arguments": {
+                    "prompt": "sharp eyes",
+                    "submode": "inpaint",
+                    "canvas_media_id": "image:img_001.png",
+                    "mask_media_id": "image:img_001.png",
+                    "mask_invert": True,
+                    "mask_grow": 4,
+                    "mask_feather": 6,
+                    "denoise": 0.72,
+                    "diff_diffusion": "on",
+                    "facefix": True,
+                    "refmods": ["hero_alice:0.9"],
+                    "gpu_limit": 80,
+                },
+            },
+        ).json()["result"]
+        self.assertFalse(img_inp["isError"], img_inp)
+        self.assertEqual(self.calls["submit_image"][-1]["submode"], "inpaint")
+        self.assertEqual(self.calls["submit_image"][-1]["refmods"], ["hero_alice:0.9"])
+        self.assertEqual(self.calls["submit_image"][-1]["gpu_limit"], 80)
+
+        # Reject path traversal / backslash inside refmods
+        bad_rm = self._rpc(
+            "tools/call",
+            {
+                "name": "submit_video",
+                "arguments": {
+                    "prompt": "dance",
+                    "refmods": [r"..\secret\hero.safetensors"],
+                },
+            },
+        ).json()["result"]
+        self.assertTrue(bad_rm["isError"])
+
+        # Multi-video + window_blend + video inpaint
+        vid_mr = self._rpc(
+            "tools/call",
+            {
+                "name": "submit_video",
+                "arguments": {
+                    "prompt": "scene with <Video 1> and <Video 2>",
+                    "submode": "multiref",
+                    "ref_media_ids": ["video:vid_001.mp4", "video:vid_001.mp4"],
+                    "window_blend": "warmup:4:5",
+                    "gpu_limit": 75,
+                },
+            },
+        ).json()["result"]
+        self.assertFalse(vid_mr["isError"], vid_mr)
+        self.assertEqual(self.calls["submit_video"][-1]["window_blend"], "warmup:4:5")
+
+        # Swap with Viggle Remake + visual refmod and omitted role_media_id
+        swap_rm = self._rpc(
+            "tools/call",
+            {
+                "name": "submit_swap",
+                "arguments": {
+                    "swap_engine": "viggle_swap",
+                    "video_media_id": "video:vid_001.mp4",
+                    "refmods": ["hero_alice:1.0"],
+                },
+            },
+        ).json()["result"]
+        self.assertFalse(swap_rm["isError"], swap_rm)
+        self.assertEqual(self.calls["submit_swap"][-1]["role_media_id"], "")
 
 
 class McpServerManagerLifecycleTests(unittest.TestCase):

@@ -1,14 +1,14 @@
-# Tela Studio v0.3.9
+# Tela Studio v0.4.1
 
-[![Language: English | 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#language-support--多语言支持)
-[![Release: v0.3.9](https://img.shields.io/badge/Release-v0.3.9-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
-[![Engine: tela v0.4.23](https://img.shields.io/badge/Best%20Engine-tela%20v0.4.23-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![Language: English | 简体中文 | 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#language-support--多语言支持)
+[![Release: v0.4.1](https://img.shields.io/badge/Release-v0.4.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![Engine: tela v0.5.1](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.1-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 **English** | [简体中文](./README.zh-CN.md) | [Changelog](./CHANGELOG.md)
 
-Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). `tela` is a native C++/CUDA CLI engine for running MiniMax-H3 (Ref2VA, FL2VA, H3-Image) and Viggle Remake models locally. Tela Studio wraps it in a clean desktop UI with dedicated **Beginner Mode** and **Pro Mode** workspaces, full **English / Simplified Chinese** switching, and **Multi-GPU** selection.
+Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://github.com/sfumato-ai/tela). `tela` is a native C++/CUDA CLI engine for running MiniMax-H3 (Ref2VA, FL2VA, H3-Image) and Viggle Remake models locally. Tela Studio wraps it in a clean desktop UI with dedicated **Beginner Mode** and **Pro Mode** workspaces, **Light / Dark Theme** switching, **English / Simplified Chinese / Traditional Chinese**, and **Multi-GPU** selection.
 
-![Tela Studio v0.3.9 Main Interface](./docs/screenshots/tela-studio-main.png)
+![Tela Studio v0.4.1 Main Interface](./docs/screenshots/tela-studio-main.png)
 
 > This repository contains only the interface layer (`studio/`, `启动Tela创作中台.bat`, localization assets, and tools). The `tela` engine, CUDA runtime libraries, and model weights are not bundled. This project is independent and not affiliated with Sfumato AI.
 
@@ -16,33 +16,34 @@ Tela Studio is an unofficial local web workbench for [sfumato-ai/tela](https://g
 
 ## Language Support / 多语言支持
 
-**English and Simplified Chinese** are built into both **Beginner** and **Pro** workspaces across **Character Swap, Video Generation, and High-Resolution Images**.
+**English, 简体中文, and 繁體中文** are built into both **Beginner** and **Pro** workspaces across **Character Swap, Video Generation, and High-Resolution Images**.
 
-- Click **中文** or **English** in the top bar to switch instantly without restarting.
+- Click **简体**, **繁體**, or **EN** in the top bar to switch instantly without restarting.
 - Your preference is stored in the browser (`tela.ui.language`) and restored automatically on future visits.
 - Switching languages affects presentation only — model identifiers, user prompts, CLI flags, and generation payloads stay 100% identical.
 - See the [localization guide](./docs/I18N.md) for the i18n architecture, `tools/audit_i18n.py` maintenance workflow, and adding new languages.
 
-## What's New in v0.3.9
+## What's New in v0.4.1
 
-- **Two-List Task Center (`Batch Queue` + `History`), Multi-Draw Seed Modes & Custom Output Paths**: Added a slide-over **Task Center** drawer (`Queue` button in top bar) cleanly separating active/queued renders (reorder, pause/resume, cancel, `+ Queue`, batch `×1..×10` with **Random / Incremental / Locked Same Seed** draw modes, optional custom `out_name` subfolders) from persisted **History** (`studio_task_history.json`, filter/search, 1-click rerun, parameter refill, batch delete) while keeping system tasks strictly isolated.
-- **1-Click Last Frame → Next Video Continuation ([Issue #6](https://github.com/panxxpan/Tela-H3-Studio/issues/6))**: Added a **Last Frame → Next Clip** button on the Video stage, Character Swap stage, and completed History rows (and via MCP) that extracts the exact final frame with two-stage FFmpeg tail-reverse and loads it directly as the next video's first frame (FL2VA or Single-Image).
-- **Hardened Opt-In LAN MCP Compute Server**: Keeps the WebUI strictly localhost-only (`127.0.0.1`) while offering an optional, disabled-by-default dedicated-port **LAN MCP Server** (`Settings`, default `17890`) with 256-bit Bearer Token auth, anti-DNS-rebinding Host/Origin validation, 10 strictly whitelisted compute-only tools (blocking settings, API keys, updates, `extra_args`, and raw disk paths), authenticated artifact downloads, opt-in firewall setup, and ready-to-paste MCP client JSON.
+- **Long-Video & Multi-Ref Anti-Repetition Guard (`5s–120s+`)**: Fixed silent `tela.exe` MultiDiffusion context windowing when using 5+ reference images at `15–20s` under `--vram-budget` (explicitly locks single-window `--window-frames` when VRAM allows block streaming), and added automatic `||` multi-beat AI prompt splitting + L4/L5 preflight guards for `>22s` (`30s–120s+`) renders and unexpected runtime window warnings.
+- **Beginner Mode Swap Anti-Bleed Softening (`blur_mode`)**: Added the `Source Anti-Bleed Softening` selector to Beginner Mode Swap, cleanly synced with Pro Mode, Ref2VA/Viggle visibility, AI prompt polishing, and `.meta.json` reuse.
+- **Global Drag-and-Drop Asset Upload Fix ([Issue #12](https://github.com/panxxpan/Tela-H3-Studio/issues/12))**: Prevented Edge/Chrome from navigating to dropped local files (`file://...`) and wired direct drop-zone uploads with file-type validation (reported by **[@eokoo](https://github.com/eokoo)**).
+- **Previously in `v0.4.0`**: Eye-friendly **Light / Dark / Follow System** theme, 4-tab Global Settings, **繁體中文** localization ([PR #11](https://github.com/panxxpan/Tela-H3-Studio/pull/11)), and full `tela v0.5.1` (`ABI v4`) + BtbN GPL FFmpeg `PATH` support.
 
-> Full release history (including `v0.3.8` CRLF/Viggle logs & Prompt Reuse, `v0.3.7` TrueColor Preview HUD & `@` autocomplete, `v0.3.6` verified auto-updater): see **[CHANGELOG.md](./CHANGELOG.md)** ([中文更新日志](./CHANGELOG.zh-CN.md)).
+> Full release history: see **[CHANGELOG.md](./CHANGELOG.md)** ([中文更新日志](./CHANGELOG.zh-CN.md)).
 
 ## Requirements
 
 - **OS & GPU**: Windows 10 or 11 with an NVIDIA GPU (6 GB VRAM minimum). Prebuilt `tela` binaries target `sm_86`, `sm_89`, and `sm_120` (RTX 30, 40, and 50 series). Multi-GPU systems (e.g., RTX 40 + RTX 50) are supported via the built-in `--device` selector.
 - **Driver**: NVIDIA driver supporting CUDA 12.8+ (`572+` recommended on Windows).
-- **Disk Space**: 45 GB+ free space for models (4-file core saves 4.8 GB; existing ComfyUI models can be reused via zero-space H3-only hardlinks in **Models**).
+- **Disk Space**: 40 GB+ free space for models (4-bit Qwen3-VL & Viggle INT4 cut footprint roughly in half; existing ComfyUI models can be reused read-only via zero-space discovery in **Settings** / **Models**).
 - **System Memory**: On machines with 32 GB RAM or less, set a 45–65 GB Windows page file on SSD. Tela Studio reads real available commit memory and VRAM for live OOM protection.
 - **Python**: Python 3.9+ (portable Python 3.12 is downloaded automatically on first launch if missing).
-- **Tela Engine**: Download `tela-windows-x86_64.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Best compatible with **tela v0.4.23** (minimum **v0.4.21** for full features; backward compatible with `v0.4.7+` via automatic version gating).
+- **Tela Engine**: Download `tela-windows-x86_64.zip` from [tela Releases](https://github.com/sfumato-ai/tela/releases) and extract it. Best compatible with **tela v0.5.1** (backward compatible with `v0.4.7+` via automatic L0 version gating).
 
 ## Installation
 
-1. Download `Tela-H3-Studio-v0.3.9.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
+1. Download `Tela-H3-Studio-v0.4.1.zip` from [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) (or click **Code → Download ZIP**) and extract it.
 2. Copy `studio/`, `run_tela.py`, and `启动Tela创作中台.bat` into your extracted `tela` folder alongside `bin`:
 
    ```text
@@ -77,6 +78,8 @@ Generated outputs are saved under `outputs/` alongside `.meta.json` parameter sn
 
 Thank you to the community members and upstream authors who helped shape Tela Studio:
 
+- **[@eokoo](https://github.com/eokoo)** — Reported the global drag-and-drop browser navigation bug fixed in `v0.4.1` ([Issue #12](https://github.com/panxxpan/Tela-H3-Studio/issues/12)).
+- **[@BIGWOO](https://github.com/BIGWOO)** — Contributed Traditional Chinese (`繁體中文`) localization support ([PR #11](https://github.com/panxxpan/Tela-H3-Studio/pull/11)).
 - **爱鼓捣的大白（微信一群）** — Contributed real-world stability and UX improvements adopted in `v0.3.5` and `v0.3.7`: `run_tela.py` ComfyUI `python_embeded` (`._pth`) fix, SSE log auto-reconnect & smart scrolling, elapsed timer, `is_accel_lora` & `runtime_mixed` guards, empty-description swap prompt hardening, horizontal Pro pipeline rail, `@` reference autocomplete, Lightbox preview, and per-tab gallery filtering.
 - **[@xiyunyun](https://github.com/xiyunyun)** — Fixed Windows `ffprobe` / `tela` path issues with non-ASCII / Chinese uploaded filenames ([PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3)).
 - **[@aigc-unclejoel](https://github.com/aigc-unclejoel)** — Contributed the full Simplified Chinese / English bilingual UI, automated localization tests, and `tools/audit_i18n.py` ([PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)).

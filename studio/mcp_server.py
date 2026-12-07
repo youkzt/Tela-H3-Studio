@@ -102,7 +102,9 @@ _FORBIDDEN_OUTPUT_KEYS = frozenset({
 })
 
 _SEED_MODES = ("random", "increment", "same")
-_VIDEO_SUBMODES = ("single", "multiref", "fl2va")
+_IMAGE_SUBMODES = ("standard", "inpaint")
+_VIDEO_SUBMODES = ("single", "multiref", "fl2va", "inpaint")
+_DIFF_DIFFUSION_MODES = ("auto", "on", "off")
 _SWAP_ENGINES = ("ref2va", "viggle_swap", "viggle_edit")
 _SWAP_DURATION_MODES = ("preview_5s", "full")
 _HISTORY_KINDS = ("", "image", "video", "swap")
@@ -534,6 +536,29 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "items": {"type": "string"},
                     "description": "参考图受控媒体 ID 列表（upload:... / image:...）。",
                 },
+                "submode": {
+                    "type": "string",
+                    "enum": list(_IMAGE_SUBMODES),
+                    "description": "静帧模式：standard（文/图生图）或 inpaint（局部重绘/FaceFix）。",
+                },
+                "canvas_media_id": {"type": "string", "description": "局部重绘底图受控媒体 ID。"},
+                "mask_media_id": {"type": "string", "description": "黑白遮罩受控媒体 ID（白=重绘，黑=锁死）。"},
+                "mask_invert": {"type": "boolean", "description": "是否反转遮罩黑白区域。"},
+                "mask_grow": {"type": "integer", "minimum": 0, "maximum": 128, "description": "遮罩向外膨胀像素。"},
+                "mask_feather": {"type": "integer", "minimum": 0, "maximum": 128, "description": "遮罩边缘羽化像素。"},
+                "denoise": {"type": "number", "description": "局部重绘去噪强度（0.05 ~ 1.0）。"},
+                "diff_diffusion": {
+                    "type": "string",
+                    "enum": list(_DIFF_DIFFUSION_MODES),
+                    "description": "差分重绘强度引导：auto / on / off。",
+                },
+                "facefix": {"type": "boolean", "description": "是否裁切遮罩边界高清重绘后贴回底图。"},
+                "refmods": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "已编译 RefMod 模块名列表（name[:strength[:copies]]，禁止磁盘路径）。",
+                },
+                "gpu_limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "GPU 算力温控上限（0=不限，或 10~100）。"},
             },
             "required": ["prompt"],
             "additionalProperties": False,
@@ -541,7 +566,7 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "submit_video",
-        "description": "提交文生/图生/多参/首尾帧视频生成任务到渲染队列（仅支持受控媒体 ID 与白名单生成参数）。",
+        "description": "提交文生/图生/多视频合拍/首尾帧/局部重绘视频生成任务到渲染队列（仅支持受控媒体 ID 与白名单参数）。",
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -549,7 +574,7 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "submode": {
                     "type": "string",
                     "enum": list(_VIDEO_SUBMODES),
-                    "description": "视频模式：single / multiref / fl2va。",
+                    "description": "视频模式：single / multiref / fl2va / inpaint。",
                 },
                 "aspect": {"type": "string", "description": "画幅比例，如 16:9、9:16、1:1。"},
                 "megapixels": {"type": "string", "description": "分辨率档位，如 0.5、0.7、0.98、1.5。"},
@@ -569,8 +594,27 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "ref_media_ids": {
                     "type": "array",
                     "items": {"type": "string"},
-                    "description": "多参模式受控媒体 ID 列表。",
+                    "description": "多参模式受控媒体 ID 列表（最多 16 视频 + 9 图 + 1 音）。",
                 },
+                "canvas_media_id": {"type": "string", "description": "视频局部重绘底板受控媒体 ID。"},
+                "mask_media_id": {"type": "string", "description": "黑白遮罩图/视频受控媒体 ID。"},
+                "mask_invert": {"type": "boolean", "description": "是否反转遮罩。"},
+                "mask_grow": {"type": "integer", "minimum": 0, "maximum": 128, "description": "遮罩膨胀像素。"},
+                "mask_feather": {"type": "integer", "minimum": 0, "maximum": 128, "description": "遮罩羽化像素。"},
+                "denoise": {"type": "number", "description": "重绘去噪强度（0.05 ~ 1.0）。"},
+                "diff_diffusion": {
+                    "type": "string",
+                    "enum": list(_DIFF_DIFFUSION_MODES),
+                    "description": "差分重绘强度引导：auto / on / off。",
+                },
+                "facefix": {"type": "boolean", "description": "是否裁切高清重绘后贴回原视频（自动保留原音轨）。"},
+                "refmods": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "已编译 RefMod 模块名列表（name[:strength[:copies]]，禁止磁盘路径）。",
+                },
+                "window_blend": {"type": "string", "description": "长视频滑窗接缝策略：auto / pin[:carry] / warmup[:steps[:carry]] / average。"},
+                "gpu_limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "GPU 算力温控上限（0=不限，或 10~100）。"},
             },
             "required": ["prompt"],
             "additionalProperties": False,
@@ -578,11 +622,11 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
     },
     {
         "name": "submit_swap",
-        "description": "提交视频换人 / 视频编辑任务（需提供受控角色图 ID 与驱动视频 ID）。",
+        "description": "提交视频换人 / 视频编辑任务（需提供受控角色图 ID 或 RefMod 与驱动视频 ID）。",
         "inputSchema": {
             "type": "object",
             "properties": {
-                "role_media_id": {"type": "string", "description": "目标角色图受控媒体 ID。"},
+                "role_media_id": {"type": "string", "description": "目标角色图受控媒体 ID（挂载视觉 RefMod 时可留空）。"},
                 "video_media_id": {"type": "string", "description": "驱动参考视频受控媒体 ID。"},
                 "swap_engine": {
                     "type": "string",
@@ -593,6 +637,11 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                     "type": "array",
                     "items": {"type": "string"},
                     "description": "额外补充参考图受控媒体 ID 列表（最多 6 张）。",
+                },
+                "refmods": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "已编译 RefMod 模块名列表（Viggle Remake 支持零散图直出）。",
                 },
                 "target_desc": {"type": "string", "description": "原视频待替换主体描述。"},
                 "role_desc": {"type": "string", "description": "新角色外貌/服装特征描述。"},
@@ -611,8 +660,10 @@ MCP_TOOL_SCHEMAS: list[dict[str, Any]] = [
                 "out_name": {"type": "string", "description": "可选输出文件前缀名。"},
                 "pins": {"type": "string", "description": "关键帧锚点配置。"},
                 "keyframe_until": {"type": "number", "description": "关键帧约束持续比例（0.0 ~ 1.0）。"},
+                "window_blend": {"type": "string", "description": "滑窗接缝策略：auto / pin[:carry] / warmup[:steps[:carry]] / average。"},
+                "gpu_limit": {"type": "integer", "minimum": 0, "maximum": 100, "description": "GPU 算力温控上限（0=不限，或 10~100）。"},
             },
-            "required": ["role_media_id", "video_media_id"],
+            "required": ["video_media_id"],
             "additionalProperties": False,
         },
     },
@@ -787,6 +838,44 @@ def _optional_float(args: dict[str, Any], key: str, min_v: float, max_v: float) 
     return fval
 
 
+def _optional_bool(args: dict[str, Any], key: str) -> bool | None:
+    if key not in args or args[key] is None:
+        return None
+    val = args[key]
+    if not isinstance(val, bool):
+        raise ValueError(f"参数 {key} 必须为布尔值")
+    return val
+
+
+def _validate_safe_refmod_list(args: dict[str, Any], max_items: int = 8) -> list[str] | None:
+    if "refmods" not in args or args["refmods"] is None:
+        return None
+    raw = args["refmods"]
+    if not isinstance(raw, list):
+        raise ValueError("参数 refmods 必须为字符串列表")
+    if len(raw) > max_items:
+        raise ValueError(f"参数 refmods 最多允许 {max_items} 项")
+    cleaned: list[str] = []
+    for item in raw:
+        if not isinstance(item, str) or not item.strip():
+            raise ValueError("参数 refmods 各项必须为非空模块名")
+        safe = _validate_safe_model_ref(item.strip(), "refmods")
+        if "/" in safe:
+            raise ValueError("参数 refmods 仅支持裸模块名 (name[:strength[:copies]])")
+        cleaned.append(safe)
+    return cleaned
+
+
+def _validate_window_blend_opt(args: dict[str, Any]) -> str | None:
+    val = _optional_str(args, "window_blend", max_len=64)
+    if val is None:
+        return None
+    low = val.lower()
+    if not re.match(r"^(auto|average|pin(?::(?:auto|full|\d+))?|warmup(?::(?:auto|\d+)(?::(?:auto|\d+))?)?)$", low):
+        raise ValueError("参数 window_blend 仅支持 auto / average / pin[:carry] / warmup[:steps[:carry]]")
+    return low
+
+
 def _validate_safe_model_ref(val: str, key: str) -> str:
     if not val:
         return ""
@@ -910,6 +999,9 @@ def _handle_submit_image(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     _reject_unexpected_keys(args, _SUBMIT_IMAGE_ALLOWED_KEYS, "submit_image")
     payload: dict[str, Any] = {"prompt": _require_str(args, "prompt")}
 
+    v_submode = _optional_enum(args, "submode", _IMAGE_SUBMODES)
+    if v_submode is not None:
+        payload["submode"] = v_submode
     for str_key in ("aspect", "megapixels"):
         v = _optional_str(args, str_key, max_len=64)
         if v is not None:
@@ -942,9 +1034,36 @@ def _handle_submit_image(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     if v_seed_mode is not None:
         payload["seed_mode"] = v_seed_mode
 
+    for mid_key in ("canvas_media_id", "mask_media_id"):
+        mid = _validate_media_id_opt(args, mid_key, bridge, required=False)
+        if mid is not None:
+            payload[mid_key] = mid
+    for b_key in ("mask_invert", "facefix"):
+        bval = _optional_bool(args, b_key)
+        if bval is not None:
+            payload[b_key] = bval
+    for px_key in ("mask_grow", "mask_feather"):
+        pxv = _optional_int(args, px_key, 0, 128)
+        if pxv is not None:
+            payload[px_key] = pxv
+    v_denoise = _optional_float(args, "denoise", 0.05, 1.0)
+    if v_denoise is not None:
+        payload["denoise"] = v_denoise
+    v_dd = _optional_enum(args, "diff_diffusion", _DIFF_DIFFUSION_MODES)
+    if v_dd is not None:
+        payload["diff_diffusion"] = v_dd
+    v_glim = _optional_int(args, "gpu_limit", 0, 100)
+    if v_glim is not None:
+        if 0 < v_glim < 10:
+            raise ValueError("参数 gpu_limit 须为 0（不限）或 10~100")
+        payload["gpu_limit"] = v_glim
+
     refs = _validate_media_id_list_opt(args, "ref_media_ids", bridge, max_items=12)
     if refs is not None:
         payload["ref_media_ids"] = refs
+    refmods = _validate_safe_refmod_list(args)
+    if refmods is not None:
+        payload["refmods"] = refmods
 
     return _sanitize_bridge_output(bridge.submit_image(payload))
 
@@ -991,26 +1110,55 @@ def _handle_submit_video(bridge: McpBridge, args: dict[str, Any]) -> dict[str, A
     if v_seed_mode is not None:
         payload["seed_mode"] = v_seed_mode
 
-    for mid_key in ("single_media_id", "first_media_id", "last_media_id"):
+    for mid_key in ("single_media_id", "first_media_id", "last_media_id", "canvas_media_id", "mask_media_id"):
         mid = _validate_media_id_opt(args, mid_key, bridge, required=False)
         if mid is not None:
             payload[mid_key] = mid
 
-    refs = _validate_media_id_list_opt(args, "ref_media_ids", bridge, max_items=12)
+    for b_key in ("mask_invert", "facefix"):
+        bval = _optional_bool(args, b_key)
+        if bval is not None:
+            payload[b_key] = bval
+    for px_key in ("mask_grow", "mask_feather"):
+        pxv = _optional_int(args, px_key, 0, 128)
+        if pxv is not None:
+            payload[px_key] = pxv
+    v_denoise = _optional_float(args, "denoise", 0.05, 1.0)
+    if v_denoise is not None:
+        payload["denoise"] = v_denoise
+    v_dd = _optional_enum(args, "diff_diffusion", _DIFF_DIFFUSION_MODES)
+    if v_dd is not None:
+        payload["diff_diffusion"] = v_dd
+    v_wb = _validate_window_blend_opt(args)
+    if v_wb is not None:
+        payload["window_blend"] = v_wb
+    v_glim = _optional_int(args, "gpu_limit", 0, 100)
+    if v_glim is not None:
+        if 0 < v_glim < 10:
+            raise ValueError("参数 gpu_limit 须为 0（不限）或 10~100")
+        payload["gpu_limit"] = v_glim
+
+    refs = _validate_media_id_list_opt(args, "ref_media_ids", bridge, max_items=26)
     if refs is not None:
         payload["ref_media_ids"] = refs
+    refmods = _validate_safe_refmod_list(args)
+    if refmods is not None:
+        payload["refmods"] = refmods
 
     return _sanitize_bridge_output(bridge.submit_video(payload))
 
 
 def _handle_submit_swap(bridge: McpBridge, args: dict[str, Any]) -> dict[str, Any]:
     _reject_unexpected_keys(args, _SUBMIT_SWAP_ALLOWED_KEYS, "submit_swap")
-    role_mid = _validate_media_id_opt(args, "role_media_id", bridge, required=True)
+    refmods = _validate_safe_refmod_list(args)
+    role_mid = _validate_media_id_opt(args, "role_media_id", bridge, required=not bool(refmods))
     video_mid = _validate_media_id_opt(args, "video_media_id", bridge, required=True)
     payload: dict[str, Any] = {
-        "role_media_id": role_mid,
+        "role_media_id": role_mid or "",
         "video_media_id": video_mid,
     }
+    if refmods is not None:
+        payload["refmods"] = refmods
 
     v_engine = _optional_enum(args, "swap_engine", _SWAP_ENGINES)
     if v_engine is not None:
@@ -1049,6 +1197,14 @@ def _handle_submit_swap(bridge: McpBridge, args: dict[str, Any]) -> dict[str, An
     v_kf = _optional_float(args, "keyframe_until", 0.0, 1.0)
     if v_kf is not None:
         payload["keyframe_until"] = v_kf
+    v_wb = _validate_window_blend_opt(args)
+    if v_wb is not None:
+        payload["window_blend"] = v_wb
+    v_glim = _optional_int(args, "gpu_limit", 0, 100)
+    if v_glim is not None:
+        if 0 < v_glim < 10:
+            raise ValueError("参数 gpu_limit 须为 0（不限）或 10~100")
+        payload["gpu_limit"] = v_glim
 
     return _sanitize_bridge_output(bridge.submit_swap(payload))
 

@@ -1,14 +1,14 @@
-# Tela Studio v0.3.9
+# Tela Studio v0.4.1
 
-[![多语言支持 / Language Support: English · 简体中文](https://img.shields.io/badge/Language-English%20%7C%20%E7%AE%80%E4%BD%93%E4%B8%AD%E6%96%87-blue)](#多语言支持--language-support)
-[![Release: v0.3.9](https://img.shields.io/badge/Release-v0.3.9-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
-[![最佳兼容引擎: tela v0.4.23](https://img.shields.io/badge/Best%20Engine-tela%20v0.4.23-10B981)](https://github.com/sfumato-ai/tela/releases)
+[![多语言支持 / Language Support: English · 简体中文 · 繁體中文](https://img.shields.io/badge/Language-EN%20%7C%20%E7%AE%80%E4%BD%93%20%7C%20%E7%B9%81%E9%AB%94-blue)](#多语言支持--language-support)
+[![Release: v0.4.1](https://img.shields.io/badge/Release-v0.4.1-2563EB)](https://github.com/panxxpan/Tela-H3-Studio/releases)
+[![最佳兼容引擎: tela v0.5.1](https://img.shields.io/badge/Best%20Engine-tela%20v0.5.1-10B981)](https://github.com/sfumato-ai/tela/releases)
 
 [English](./README.md) | **简体中文** | [完整更新日志](./CHANGELOG.zh-CN.md)
 
-Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。`tela` 是在本机用 MiniMax-H3（Ref2VA / FL2VA / H3-Image）与 Viggle Remake 系列模型生成视频、人物替换、视频编辑与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，提供**新手模式**与**专业模式**双工作区、**中英文双语一键切换**以及**多显卡设备选择（`--device`）**。
+Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三方图形界面。`tela` 是在本机用 MiniMax-H3（Ref2VA / FL2VA / H3-Image）与 Viggle Remake 系列模型生成视频、人物替换、视频编辑与超清图像的纯 C++/CUDA 引擎，Tela Studio 将它封装为简洁的本地工作台，提供**新手模式**与**专业模式**双工作区、**浅色/暗色主题切换**、**简体 / 繁體 / English 三语切换**以及**多显卡设备选择（`--device`）**。
 
-![Tela Studio v0.3.9 主界面](./docs/screenshots/tela-studio-main.png)
+![Tela Studio v0.4.1 主界面](./docs/screenshots/tela-studio-main.png)
 
 > 本仓库仅包含界面层代码：`studio/` 文件夹、`启动Tela创作中台.bat`、双语词典与构建工具。`tela` 主程序、CUDA 运行库和模型权重都不在里面，请按下方步骤准备。本项目为非官方独立作品，与 Sfumato AI 无隶属关系。
 
@@ -16,33 +16,34 @@ Tela Studio 是 [sfumato-ai/tela](https://github.com/sfumato-ai/tela) 的第三�
 
 ## 多语言支持 / Language Support
 
-Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文，覆盖**视频换人、视频生成和超清生图**。
+Tela Studio 的**新手模式**和**专业模式**均支持简体中文、繁體中文与英文，覆盖**视频换人、视频生成和超清生图**。
 
-- 在顶部点击 **中文** 或 **English** 即可即时切换，无需重启，默认简体中文。
+- 在顶部点击 **简体**、**繁體** 或 **EN** 即可即时切换，无需重启，默认随浏览器/简体中文。
 - 语言偏好保存在当前浏览器（`tela.ui.language`）中，下次打开同一工作台地址时自动恢复。
 - 语言切换仅影响界面显示，模型标识、用户提示词、CLI 参数和推理载荷保持完全一致。
 - 了解本地化架构、上游更新后的翻译审计流程及添加新语言的方法，请参阅[本地化文档](./docs/I18N.md)。
 
-## 最新更新（v0.3.9）
+## 最新更新（v0.4.1）
 
-- **任务中心双列表（批量任务队列 + 历史任务）、连跑抽卡与自定义输出路径**：顶栏新增「任务队列」抽屉入口，清晰分离「批量任务（执行中/排队中、上移下移、暂停恢复排队、`+ 加入队列`、`×1~×10` 随机抽卡 / 递增种子 / 固定同种子、自定义子目录文件名）」与「历史任务（持久化 `studio_task_history.json`、筛选搜索、一键重跑、参数回填、批量删除）」，并与系统下载/更新任务严格互斥隔离。
-- **一键「尾帧 → 续拍首帧」（[Issue #6](https://github.com/panxxpan/Tela-H3-Studio/issues/6)）**：在视频舞台、换人对比舞台及历史任务视频行新增尾帧提取按钮，通过两级 FFmpeg 尾段反转精准抽取最后一帧并直接填入下一段视频首帧（兼容单图与 FL2VA 首尾帧模式）。
-- **默认关闭、强鉴权隔离的独立局域网 MCP 算力服务**：WebUI 始终锁死本机 `127.0.0.1`，在「设置」中按需开启独立端口（默认 `17890`）MCP 服务供局域网 AI Agent 远程调算力，强制 256-bit Bearer Token 鉴权、抗 DNS 重绑定 Host/Origin 校验、仅开放 10 个受控渲染/队列/尾帧/产物工具（彻底屏蔽设置、API Key、更新、`extra_args` 与任意本地路径）并支持一键复制客户端配置 JSON 与单端口防火墙放行。
+- **全时长（5s–120s+）多参考图防重复修复**：定位并修复「5 张参考图 + 15–20s」在 `--vram-budget` 下触发 `tela.exe` 内部静默切窗导致提示词重复的问题——`≤22s` 在按块流式安全前提下自动锁定单窗 `--window-frames`；`>22s`（`30s–120s+`）自动启用 AI `||` 分段写词、前置 L4/L5 冲突拦截与一键 AI 自动拆段，并增加引擎切窗实时日志提醒。
+- **新手模式换人补齐「原片防残留柔化」**：在新手模式「换人」卡片补全 `原片防残留柔化` 控制项（与专业模式实时同步，按 Ref2VA / Viggle 引擎自动显隐并接入 AI 润色与历史复用）。
+- **修复全局文件拖放上传跳转浏览器（[Issue #12](https://github.com/panxxpan/Tela-H3-Studio/issues/12)）**：拦截桌面文件拖入页面触发 Edge/Chrome 直接打开 `file://` 的默认行为，完整恢复虚线上传区拖放上传与类型校验（感谢 **[@eokoo](https://github.com/eokoo)** 反馈）。
+- **前期 `v0.4.0` 重点更新**：新增护眼暗色模式与 4 分页设置、合并繁體中文（[PR #11](https://github.com/panxxpan/Tela-H3-Studio/pull/11)）、全面支持 `tela v0.5.1 (ABI v4)` 与完整版 FFmpeg 自动写入 `PATH`。
 
-> 更多历史更新（含 `v0.3.8` Windows `\r\n` / Viggle 实时日志与提示词复用、`v0.3.7` 真彩色预览 HUD 与 `@` 补全、`v0.3.6` 安全自动更新等）：请查看 **[CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)**（[English Changelog](./CHANGELOG.md)）。
+> 更多历史更新：请查看 **[CHANGELOG.zh-CN.md](./CHANGELOG.zh-CN.md)**（[English Changelog](./CHANGELOG.md)）。
 
 ## 需要准备什么
 
 - **系统与显卡**：Windows 10 或 11，NVIDIA 显卡，显存 6GB 起步。`tela` 预编译包面向 `sm_86`、`sm_89`、`sm_120` 架构（RTX 30、40、50 系），多卡主机（如 40 系 + 50 系混插）可直接在界面内指定目标显卡。
 - **显卡驱动**：支持 CUDA 12.8 或更高版本（Windows 推荐 `572+` 驱动）。
-- **磁盘空间**：预留 45GB 以上空间放模型（4 个核心底座文件直省 4.8 GB）。电脑里已有 ComfyUI 模型的，可在「模型管家」中零空间安全复用（仅硬链接 MiniMax-H3 / Viggle Remake 文件，不污染其他模型）。
+- **磁盘空间**：预留 40GB 以上空间放模型（4-bit Qwen3-VL 与 Viggle INT4 体积均减半，且支持只读复用 ComfyUI 目录已有模型）。
 - **系统内存**：物理内存不超过 32GB 的电脑，建议把 Windows 虚拟内存设为 45GB–65GB（放在固态硬盘上），界面会自动读取本机真实可用提交内存给出防爆提醒。
 - **Python**：Python 3.9 以上。没装也没关系，首次启动会自动下载免安装版 Python 3.12。
-- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64.zip` 并解压。最佳兼容 **tela v0.4.23**（完整功能最低要求 **v0.4.21**；通过自动版本门禁兼容 `v0.4.7+`）。
+- **Tela 引擎**：到 [tela Releases](https://github.com/sfumato-ai/tela/releases) 下载 `tela-windows-x86_64.zip` 并解压。最佳兼容 **tela v0.5.1**（通过严格 L0 版本门禁向后兼容 `v0.4.7+`）。
 
 ## 安装
 
-1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.3.9.zip`（或点 Code → Download ZIP）并解压。
+1. 前往 [Releases](https://github.com/panxxpan/Tela-H3-Studio/releases) 下载 `Tela-H3-Studio-v0.4.1.zip`（或点 Code → Download ZIP）并解压。
 2. 把 `studio/` 文件夹、`run_tela.py` 和 `启动Tela创作中台.bat` 放进 `tela` 解压目录，与 `bin` 同级：
 
    ```text
@@ -78,6 +79,8 @@ Tela Studio 的**新手模式**和**专业模式**均支持简体中文与英文
 
 感谢社区伙伴与上游项目对 Tela Studio 的贡献与支持：
 
+- **[@eokoo](https://github.com/eokoo)** — 反馈本地素材拖放上传触发浏览器跳转的问题并协助定位，修复合入 `v0.4.1`（[Issue #12](https://github.com/panxxpan/Tela-H3-Studio/issues/12)）。
+- **[@BIGWOO](https://github.com/BIGWOO)** — 贡献繁體中文（`繁體中文`）界面本地化支持（[PR #11](https://github.com/panxxpan/Tela-H3-Studio/pull/11)）。
 - **爱鼓捣的大白（微信一群）** — 贡献多项实测稳定性与交互优化并合入 `v0.3.5` 与 `v0.3.7`：`run_tela.py` 解决 ComfyUI 便携包 `._pth` 启动隔离、日志 SSE 重连与贴底滚动、任务总耗时、自动 LoRA 白名单、`runtime_mixed` 隔离、空描述换人防退回提示词、专业模式顶部横向管线条、`@` 素材引用补全、参考图灯箱预览及分栏作品墙思路。
 - **[@xiyunyun](https://github.com/xiyunyun)** — 贡献 Windows 上传中文/非 ASCII 文件名纯 ASCII 化修复，彻底避免 `ffprobe` 与 `tela` 路径解析报错（[PR #3](https://github.com/panxxpan/Tela-H3-Studio/pull/3)）。
 - **[@aigc-unclejoel](https://github.com/aigc-unclejoel)** — 贡献完整中英文双语界面、本地化自动化测试套件及 `tools/audit_i18n.py` 翻译审计工具（[PR #2](https://github.com/panxxpan/Tela-H3-Studio/pull/2)）。

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""Model registry, safetensors compatibility inspector, and bundle resolver for Tela Studio v0.3.9."""
+"""Model registry, safetensors compatibility inspector, and bundle resolver for Tela Studio v0.4.1 (tela v0.5.1 / abi v4)."""
 
 from __future__ import annotations
 
@@ -10,20 +10,53 @@ import struct
 from typing import Any
 
 # Complete verified model catalog with ModelScope priority + HF-Mirror fallback.
-# Core base stack (4 files, ~31.1 GB): video_vae_int8_convrot bundles full FP16/F32 encoder weights,
-# so video_vae_fp16 (4.8 GB) is optional as of tela v0.4.6+/v0.4.21.
+# Core base stack (4 files, ~18.7-19.7 GB with v0.5.1 4-bit Qwen3-VL, or ~31.1 GB with INT8):
+# video_vae_int8_convrot bundles full FP16/F32 encoder weights, so video_vae_fp16 (4.8 GB) is optional.
 MODEL_CATALOG: list[dict[str, Any]] = [
-    # ---------- CORE BASE STACK (4 Mandatory Files) ----------
+    # ---------- CORE BASE STACK (Text Encoders & VAEs) ----------
+    {
+        "id": "qwen3vl_int4",
+        "name": "Qwen3-VL 32B 文本编码器 (INT4 W4A8 · 轻量首推)",
+        "category": "text_encoders",
+        "filename": "qwen3vl_32b_minimax_h3_int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 14.73,
+        "group": "core",
+        "precision": "int4",
+        "badge": "轻量首推",
+        "desc": "tela v0.5.1+ 官方 4-bit (W4A8) 编码器，体积相比 INT8 减半且 RTX 30/40/50 全卡通用。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/MiniMax-H3-INT4",
+        "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_int4.safetensors",
+    },
+    {
+        "id": "qwen3vl_nvfp4_awq",
+        "name": "Qwen3-VL 32B 文本编码器 (NVFP4 AWQ · 50系极速)",
+        "category": "text_encoders",
+        "filename": "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "alt_filenames": ["qwen3vl_32b_minimax_h3_nvfp4.safetensors"],
+        "size_gb": 15.69,
+        "group": "core",
+        "precision": "nvfp4",
+        "badge": "50系极速",
+        "desc": "Blackwell RTX 50 系 (sm_120+) 专属原生 NVFP4 编码器，提示词编码速度约快 2 倍（0.25s）。",
+        "ms_repo": "Comfy-Org/MiniMax-H3",
+        "ms_path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+        "hf_repo": "Comfy-Org/MiniMax-H3",
+        "hf_path": "text_encoders/qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors",
+    },
     {
         "id": "qwen3vl_int8",
-        "name": "Qwen3-VL 32B 多模态文本编码器 (INT8)",
+        "name": "Qwen3-VL 32B 多模态文本编码器 (INT8 ConvRot)",
         "category": "text_encoders",
         "filename": "qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
         "alt_filenames": [],
         "size_gb": 27.1,
         "group": "core",
-        "badge": "必装核心",
-        "desc": "RTX 30/40/50 系全通用编码器；内存紧张时可在设置中开启 text=int4 减压。",
+        "precision": "int8",
+        "badge": "经典全卡",
+        "desc": "经典 27.1 GB INT8 ConvRot 编码器；v0.5.1+ 更建议用体积减半的 INT4 W4A8 或 50 系 NVFP4 AWQ，也可在模型管家本地量化减半。",
         "ms_repo": "Comfy-Org/MiniMax-H3",
         "ms_path": "text_encoders/qwen3vl_32b_minimax_h3_int8_convrot.safetensors",
         "hf_repo": "Comfy-Org/MiniMax-H3",
@@ -245,7 +278,75 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "hf_repo": "Comfy-Org/MiniMax-H3",
         "hf_path": "diffusion_models/minimax_h3_fl2va_pruned_int8_convrot.safetensors",
     },
-    # ---------- VIGGLE REMAKE DIT (tela v0.4.19+, INT8 ConvRot) ----------
+    # ---------- VIGGLE REMAKE DIT (tela v0.4.19+ INT8 & v0.5.1+ INT4/NVFP4) ----------
+    {
+        "id": "dit_viggle_remake_swap_int4",
+        "name": "Viggle Remake 6步换人底座 (INT4 · 全通用轻量)",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-swap-int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 11.78,
+        "group": "remake",
+        "role": "remake_swap",
+        "precision": "int4",
+        "badge": "换人轻量",
+        "desc": "v0.5.1 新增！官方 W4A8/INT4 Viggle Remake 换人底座（11.8 GB，RTX 30/40/50 全通用）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
+        "hf_path": "dit/viggle-remake-swap-int4.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_edit_int4",
+        "name": "Viggle Remake 6步视频编辑底座 (INT4 · 全通用轻量)",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-edit-int4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 11.78,
+        "group": "remake",
+        "role": "remake_edit",
+        "precision": "int4",
+        "badge": "编辑轻量",
+        "desc": "v0.5.1 新增！官方 W4A8/INT4 Viggle Remake 视频编辑底座（11.8 GB，支持 --pins 锚定重绘）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-INT4",
+        "hf_path": "dit/viggle-remake-edit-int4.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_swap_nvfp4",
+        "name": "Viggle Remake 6步换人底座 (NVFP4 · 50系极速)",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-swap-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.83,
+        "group": "remake",
+        "role": "remake_swap",
+        "precision": "nvfp4",
+        "badge": "50系换人",
+        "desc": "v0.5.1 新增！Blackwell RTX 50 系专属 NVFP4 换人底座（12.8 GB，无需额外 LoRA）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
+        "hf_path": "dit/viggle-remake-swap-nvfp4.safetensors",
+    },
+    {
+        "id": "dit_viggle_remake_edit_nvfp4",
+        "name": "Viggle Remake 6步视频编辑底座 (NVFP4 · 50系极速)",
+        "category": "diffusion_models",
+        "filename": "viggle-remake-edit-nvfp4.safetensors",
+        "alt_filenames": [],
+        "size_gb": 12.83,
+        "group": "remake",
+        "role": "remake_edit",
+        "precision": "nvfp4",
+        "badge": "50系编辑",
+        "desc": "v0.5.1 新增！Blackwell RTX 50 系专属 NVFP4 视频编辑底座（12.8 GB，支持 --pins 锚定重绘）。",
+        "ms_repo": None,
+        "ms_path": None,
+        "hf_repo": "sfumato-ai/Viggle-Remake-NVFP4",
+        "hf_path": "dit/viggle-remake-edit-nvfp4.safetensors",
+    },
     {
         "id": "dit_viggle_remake_swap_int8",
         "name": "Viggle Remake 6步换人底座 (INT8)",
@@ -301,17 +402,17 @@ MODEL_CATALOG: list[dict[str, Any]] = [
         "id": "lora_lightx2v_fl2va_8step",
         "name": "LightX2V 8 步文生/首尾帧加速 LoRA (官方首推)",
         "category": "loras",
-        "filename": "minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
-        "alt_filenames": [],
+        "filename": "minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
+        "alt_filenames": ["minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors"],
         "size_gb": 1.96,
         "group": "lora",
         "role": "fl2va",
         "badge": "文生首推",
         "desc": "上游官方首选 FL2VA 加速 LoRA，配合 euler + shift 6/3 + 8步官方 Sigmas 画质极稳。",
         "ms_repo": "Comfy-Org/MiniMax-H3",
-        "ms_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+        "ms_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
         "hf_repo": "Comfy-Org/MiniMax-H3",
-        "hf_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_768p_comfyui_bf16.safetensors",
+        "hf_path": "loras/minimax_h3_fl2v_turbo_8step_v1.0_comfyui_bf16.safetensors",
     },
     {
         "id": "lora_pika_fl2va_6step",
@@ -609,16 +710,13 @@ def inspect_safetensors_header(file_path: Path, gpu_cc: int = 0) -> dict[str, An
     return info
 
 
-def inspect_text_encoder_header(file_path: Path) -> dict[str, Any]:
-    """Checks if a text_encoders/*.safetensors file is a valid H3 Qwen3-VL INT8 ConvRot encoder."""
+def inspect_text_encoder_header(file_path: Path, gpu_cc: int = 0) -> dict[str, Any]:
+    """Checks if a text_encoders/*.safetensors file is a compatible H3 Qwen3-VL encoder (INT8/W4A8/NVFP4)."""
     name_low = file_path.name.lower()
-    res = {"valid": False, "is_h3": False, "reason": ""}
+    res: dict[str, Any] = {"valid": False, "is_h3": False, "precision": "other", "reason": ""}
     if not ("qwen3" in name_low and ("h3" in name_low or "minimax" in name_low)):
         return res
     res["is_h3"] = True
-    if "nvfp4" in name_low or "awq" in name_low:
-        res["reason"] = "ComfyUI 专属 nvfp4_awq 编码器，Tela 不支持；请用 INT8 ConvRot 版本"
-        return res
     if "8b" in name_low or "recovered" in name_low:
         res["reason"] = "ComfyUI 魔改 8B 编码器，纯 C++ 引擎 Tela 不支持"
         return res
@@ -626,6 +724,29 @@ def inspect_text_encoder_header(file_path: Path) -> dict[str, Any]:
     if header is None:
         res["reason"] = err
         return res
+
+    keys = [k for k in header.keys() if k != "__metadata__"]
+    sample_keys = keys[:150]
+    is_nvfp4 = (
+        "nvfp4" in name_low
+        or "awq" in name_low
+        or any("weight_scale_2" in k or ".qzeros" in k for k in sample_keys)
+    )
+    is_w4a8 = (not is_nvfp4) and (
+        "int4" in name_low
+        or "w4a8" in name_low
+        or any(("q_weight" in k or "qweight" in k) for k in sample_keys)
+    )
+    if is_nvfp4:
+        res["precision"] = "nvfp4_awq" if "awq" in name_low else "nvfp4"
+        if gpu_cc > 0 and gpu_cc < 120:
+            res["reason"] = f"Blackwell RTX 50 系专属 (sm_120+)，当前显卡 (sm_{gpu_cc}) 无法运行 NVFP4 文本编码器，请改用 INT4 W4A8 或 INT8"
+            return res
+    elif is_w4a8:
+        res["precision"] = "w4a8"
+    else:
+        res["precision"] = "int8"
+
     res["valid"] = True
     return res
 
@@ -635,7 +756,7 @@ def flatten_subfolders_with_hardlinks(models_dir: Path) -> list[str]:
     Never touches Flux/Wan/SDXL/Qwen-Image files and never copies multi-GB files on hardlink failure.
     """
     linked: list[str] = []
-    for sub in ("vae", "loras", "diffusion_models", "text_encoders"):
+    for sub in ("vae", "loras", "diffusion_models", "text_encoders", "refmods"):
         cat_dir = models_dir / sub
         if not cat_dir.is_dir():
             continue
@@ -646,7 +767,7 @@ def flatten_subfolders_with_hardlinks(models_dir: Path) -> list[str]:
             # Preserve pi-H3 adapter subfolder intact (tela loads it via relative path)
             if "pi_h3" in rel_low and p.name.lower() == "diffusion_pytorch_model.safetensors":
                 continue
-            if not is_h3_related_filename(rel_low):
+            if sub != "refmods" and not is_h3_related_filename(rel_low):
                 continue
             dst = cat_dir / p.name
             if dst.exists():
@@ -660,15 +781,22 @@ def flatten_subfolders_with_hardlinks(models_dir: Path) -> list[str]:
 
 
 def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 0) -> list[str]:
-    """Resolves user-selected playstyles (swap/image/video) + precision (nvfp4/int4/int8) to exact catalog IDs."""
+    """Resolves user-selected playstyles (swap/image/video/remake) + precision (nvfp4/int4/int8) to catalog IDs."""
     prec = precision.lower().strip()
     if prec == "nvfp4" and gpu_cc > 0 and gpu_cc < 120:
         prec = "int4"
     if prec not in ("nvfp4", "int4", "int8"):
         prec = "nvfp4" if gpu_cc >= 120 else "int4"
 
+    if prec == "nvfp4":
+        text_enc_id = "qwen3vl_nvfp4_awq"
+    elif prec == "int4":
+        text_enc_id = "qwen3vl_int4"
+    else:
+        text_enc_id = "qwen3vl_int8"
+
     ids: list[str] = [
-        "qwen3vl_int8",
+        text_enc_id,
         "video_vae_int8",
         "audio_vae_fp32",
         "image_vae_2d",
@@ -700,8 +828,12 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
         ids.append("lora_lightx2v_fl2va_8step")
 
     if "remake" in chosen:
-        ids.append("dit_viggle_remake_swap_int8")
-        ids.append("dit_viggle_remake_edit_int8")
+        if prec == "nvfp4":
+            ids.extend(["dit_viggle_remake_swap_nvfp4", "dit_viggle_remake_edit_nvfp4"])
+        elif prec == "int4":
+            ids.extend(["dit_viggle_remake_swap_int4", "dit_viggle_remake_edit_int4"])
+        else:
+            ids.extend(["dit_viggle_remake_swap_int8", "dit_viggle_remake_edit_int8"])
 
     # Deduplicate preserving order
     seen: set[str] = set()
@@ -713,11 +845,37 @@ def build_bundle_model_ids(precision: str, playstyles: list[str], gpu_cc: int = 
     return out
 
 
-def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str, Any]:
-    """Scans models_dir for valid H3 checkpoints, LoRAs, DWD adapters, Text Encoders, and VAEs."""
+def _collect_search_roots(models_dir: Path | None, extra_roots: list[Path] | None = None) -> list[tuple[Path, bool]]:
+    roots: list[tuple[Path, bool]] = []
+    seen: set[str] = set()
+    if models_dir and models_dir.is_dir():
+        norm = os.path.normcase(str(models_dir.resolve()))
+        seen.add(norm)
+        roots.append((models_dir, False))
+    for r in extra_roots or []:
+        if not r or not r.is_dir():
+            continue
+        try:
+            norm = os.path.normcase(str(r.resolve()))
+        except OSError:
+            norm = os.path.normcase(str(r))
+        if norm not in seen:
+            seen.add(norm)
+            roots.append((r, True))
+    return roots
+
+
+def scan_models_directory(
+    models_dir: Path | None,
+    gpu_cc: int = 0,
+    extra_roots: list[Path] | None = None,
+) -> dict[str, Any]:
+    """Scans primary + read-only fallback roots for valid H3 checkpoints, LoRAs, RefMods, Text Encoders, and VAEs."""
+    search_roots = _collect_search_roots(models_dir, extra_roots)
     result: dict[str, Any] = {
         "models_dir": str(models_dir) if models_dir else "",
         "exists": bool(models_dir and models_dir.is_dir()),
+        "search_roots": [{"path": str(r), "fallback": fb} for r, fb in search_roots],
         "catalog": [],
         "available_dit": [],
         "incompatible_dit": [],
@@ -725,6 +883,7 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         "available_dwd_adapters": [],
         "available_text_encoders": [],
         "available_image_vaes": [],
+        "available_refmods": [],
         "core_ready": False,
         "ready_for_image": False,
         "ready_for_video": False,
@@ -733,63 +892,74 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
         "has_viggle_remake_swap": False,
         "has_viggle_remake_edit": False,
     }
-    if not models_dir or not models_dir.is_dir():
+    if not search_roots:
         for item in MODEL_CATALOG:
             entry = dict(item)
             entry["installed"] = False
             entry["matched_file"] = ""
+            entry["from_fallback"] = False
             result["catalog"].append(entry)
         return result
 
-    # 1. Inspect catalog entries with header verification (rejects truncated/corrupt files!)
+    # 1. Inspect catalog entries across primary + fallback roots
     for item in MODEL_CATALOG:
-        cat_dir = models_dir / item["category"]
         candidates = [item["filename"]] + list(item.get("alt_filenames", []))
         matched = ""
-        for cand in candidates:
-            p = cat_dir / cand
-            if not p.is_file():
-                continue
-            if item["category"] == "diffusion_models":
-                h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
-                if not h["is_tela_compatible"]:
+        matched_fb = False
+        for root, is_fb in search_roots:
+            cat_dir = root / item["category"]
+            for cand in candidates:
+                p = cat_dir / cand
+                if not p.is_file():
                     continue
-            elif item["category"] == "text_encoders":
-                th = inspect_text_encoder_header(p)
-                if not th["valid"]:
-                    continue
-            else:
-                hdr, _ = _read_safetensors_header(p)
-                if hdr is None:
-                    continue
-            matched = cand
-            break
+                if item["category"] == "diffusion_models":
+                    h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
+                    if not h["is_tela_compatible"]:
+                        continue
+                elif item["category"] == "text_encoders":
+                    th = inspect_text_encoder_header(p, gpu_cc=gpu_cc)
+                    if not th["valid"]:
+                        continue
+                else:
+                    hdr, _ = _read_safetensors_header(p)
+                    if hdr is None:
+                        continue
+                matched = cand
+                matched_fb = is_fb
+                break
+            if matched:
+                break
         entry = dict(item)
         entry["installed"] = bool(matched)
         entry["matched_file"] = matched
+        entry["from_fallback"] = matched_fb
         result["catalog"].append(entry)
 
-    # 2. Scan diffusion_models (ONLY MiniMax-H3 family)
-    dit_dir = models_dir / "diffusion_models"
-    if dit_dir.is_dir():
+    # 2. Scan diffusion_models across roots (primary overrides fallback by filename)
+    seen_dit: set[str] = set()
+    for root, is_fb in search_roots:
+        dit_dir = root / "diffusion_models"
+        if not dit_dir.is_dir():
+            continue
         for p in sorted(dit_dir.glob("*.safetensors")):
-            if p.stat().st_size < 10 * 1024 * 1024:
+            key_name = p.name.lower()
+            if key_name in seen_dit or p.stat().st_size < 10 * 1024 * 1024:
                 continue
             h = inspect_safetensors_header(p, gpu_cc=gpu_cc)
             if not h.get("is_h3_family", False):
                 continue
-            name_low = p.name.lower()
-            if "viggle" in name_low or "remake" in name_low:
-                role = "remake_edit" if "edit" in name_low else "remake_swap"
-            elif "ref2va" in name_low or "singularity" in name_low:
+            seen_dit.add(key_name)
+            if "viggle" in key_name or "remake" in key_name:
+                role = "remake_edit" if "edit" in key_name else "remake_swap"
+            elif "ref2va" in key_name or "singularity" in key_name:
                 role = "ref2va"
-            elif "fl2va" in name_low:
+            elif "fl2va" in key_name:
                 role = "fl2va"
-            elif h.get("is_pdd_image") or "image" in name_low:
+            elif h.get("is_pdd_image") or "image" in key_name:
                 role = "image"
             else:
                 role = "general"
-            if "runtime_mixed" in name_low and h.get("is_tela_compatible", False):
+            if "runtime_mixed" in key_name and h.get("is_tela_compatible", False):
                 h = dict(h)
                 h["is_tela_compatible"] = False
                 h["reason"] = "混合 runtime 量化底模：comfy_quant 布局与 Tela 不兼容，加载会直接退出"
@@ -800,40 +970,49 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                 "precision": h["precision"],
                 "compatible": h["is_tela_compatible"],
                 "reason": h["reason"],
+                "from_fallback": is_fb,
+                "source_root": str(root),
             }
             if rec["compatible"]:
                 result["available_dit"].append(rec)
             else:
                 result["incompatible_dit"].append(rec)
 
-        prec_order = {"nvfp4": 0, "int4": 1, "int8": 2, "bf16": 3} if gpu_cc >= 120 else {"int4": 0, "int8": 1, "bf16": 2, "nvfp4": 9}
-        role_order = {"ref2va": 0, "fl2va": 1, "remake_swap": 2, "remake_edit": 3, "general": 4, "image": 5}
-        result["available_dit"].sort(
-            key=lambda d: (role_order.get(d["role"], 9), prec_order.get(d["precision"], 9), d["filename"].lower())
-        )
+    prec_order = {"nvfp4": 0, "int4": 1, "int8": 2, "bf16": 3} if gpu_cc >= 120 else {"int4": 0, "int8": 1, "bf16": 2, "nvfp4": 9}
+    role_order = {"ref2va": 0, "fl2va": 1, "remake_swap": 2, "remake_edit": 3, "general": 4, "image": 5}
+    result["available_dit"].sort(
+        key=lambda d: (role_order.get(d["role"], 9), prec_order.get(d["precision"], 9), d["filename"].lower())
+    )
 
     # 3. Scan loras/ (including pi_h3_1_5_4step_adapter/ subfolder!)
-    lora_dir = models_dir / "loras"
-    if lora_dir.is_dir():
+    seen_loras: set[str] = set()
+    for root, is_fb in search_roots:
+        lora_dir = root / "loras"
+        if not lora_dir.is_dir():
+            continue
         lora_paths = list(sorted(lora_dir.glob("*.safetensors")))
         for sub_adapter in sorted(lora_dir.glob("*pi_h3*/*.safetensors")):
             lora_paths.append(sub_adapter)
         for p in lora_paths:
-            if p.stat().st_size <= 1024 * 1024:
+            rel_name = str(p.relative_to(lora_dir)).replace("\\", "/")
+            rel_key = rel_name.lower()
+            if rel_key in seen_loras or p.stat().st_size <= 1024 * 1024:
                 continue
             lh = inspect_h3_lora_header(p)
-            rel_name = str(p.relative_to(lora_dir)).replace("\\", "/")
             if lh["valid_tela_lora"]:
+                seen_loras.add(rel_key)
                 rec = {
                     "filename": rel_name,
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                     "role": lh["role"],
                     "is_dwd_adapter": lh["is_dwd_adapter"],
+                    "from_fallback": is_fb,
                 }
                 result["available_loras"].append(rec)
                 if lh["is_dwd_adapter"]:
                     result["available_dwd_adapters"].append(rec)
             elif lh["is_h3_family"] and lh["reason"]:
+                seen_loras.add(rel_key)
                 result["incompatible_dit"].append({
                     "filename": f"loras/{rel_name}",
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
@@ -842,57 +1021,116 @@ def scan_models_directory(models_dir: Path | None, gpu_cc: int = 0) -> dict[str,
                     "compatible": False,
                     "reason": lh["reason"],
                 })
-        result["available_loras"].sort(
-            key=lambda x: (
-                0 if "pika_h3_flex" in x["filename"].lower() else (1 if "fl2v_turbo_8step" in x["filename"].lower() else 2),
-                x["filename"].lower(),
-            )
+    result["available_loras"].sort(
+        key=lambda x: (
+            0 if "pika_h3_flex" in x["filename"].lower() else (1 if "fl2v_turbo_8step" in x["filename"].lower() else 2),
+            x["filename"].lower(),
         )
+    )
 
-    # 4. Scan text_encoders/ (discovers official + community uncensored/heretic INT8 ConvRot variants!)
-    te_dir = models_dir / "text_encoders"
-    if te_dir.is_dir():
+    # 4. Scan text_encoders/ (v0.5.1+ supports INT8, INT4 W4A8, NVFP4, NVFP4_AWQ & community variants)
+    seen_te: set[str] = set()
+    te_labels = {
+        "qwen3vl_32b_minimax_h3_nvfp4_awq.safetensors": "官方 Qwen3-VL 32B NVFP4 AWQ (50系极速)",
+        "qwen3vl_32b_minimax_h3_nvfp4.safetensors": "Qwen3-VL 32B NVFP4 (本地量化)",
+        "qwen3vl_32b_minimax_h3_int4.safetensors": "官方 Qwen3-VL 32B INT4 W4A8 (轻量首推)",
+        "qwen3vl_32b_minimax_h3_int8_convrot.safetensors": "官方 Qwen3-VL 32B INT8",
+    }
+    te_prec_order = (
+        {"nvfp4_awq": 0, "nvfp4": 1, "w4a8": 2, "int8": 3}
+        if gpu_cc >= 120
+        else {"w4a8": 0, "int8": 1, "nvfp4_awq": 9, "nvfp4": 9}
+    )
+    for root, is_fb in search_roots:
+        te_dir = root / "text_encoders"
+        if not te_dir.is_dir():
+            continue
         for p in sorted(te_dir.glob("*.safetensors")):
-            if p.stat().st_size < 100 * 1024 * 1024:
+            te_key = p.name.lower()
+            if te_key in seen_te or p.stat().st_size < 100 * 1024 * 1024:
                 continue
-            th = inspect_text_encoder_header(p)
+            th = inspect_text_encoder_header(p, gpu_cc=gpu_cc)
             if th["valid"]:
-                is_official = p.name.lower() == "qwen3vl_32b_minimax_h3_int8_convrot.safetensors"
+                seen_te.add(te_key)
+                is_official = te_key in te_labels and te_key != "qwen3vl_32b_minimax_h3_nvfp4.safetensors"
                 result["available_text_encoders"].append({
                     "filename": p.name,
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "precision": th["precision"],
                     "is_official": is_official,
-                    "label": "官方 Qwen3-VL 32B INT8" if is_official else p.name,
+                    "label": te_labels.get(te_key, p.name),
+                    "from_fallback": is_fb,
                 })
             elif th["is_h3"] and th["reason"]:
+                seen_te.add(te_key)
                 result["incompatible_dit"].append({
                     "filename": f"text_encoders/{p.name}",
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
                     "role": "text_encoder",
-                    "precision": "other",
+                    "precision": th.get("precision", "other"),
                     "compatible": False,
                     "reason": th["reason"],
                 })
-        result["available_text_encoders"].sort(key=lambda x: (0 if x["is_official"] else 1, x["filename"].lower()))
+    result["available_text_encoders"].sort(
+        key=lambda x: (te_prec_order.get(x["precision"], 8), 0 if x["is_official"] else 1, x["filename"].lower())
+    )
 
     # 5. Scan 2D Image VAEs
-    vae_dir = models_dir / "vae"
-    if vae_dir.is_dir():
+    seen_vaes: set[str] = set()
+    for root, is_fb in search_roots:
+        vae_dir = root / "vae"
+        if not vae_dir.is_dir():
+            continue
         for fname, label in (
             ("ostris_h3_image_vae_fp16.safetensors", "Ostris 2D Image VAE (推荐去网格)"),
             ("minimax_h3_image_vae_fp16.safetensors", "官方 MiniMax H3 Image 2D VAE"),
         ):
+            if fname in seen_vaes:
+                continue
             p = vae_dir / fname
             if p.is_file() and _read_safetensors_header(p)[0] is not None:
+                seen_vaes.add(fname)
                 result["available_image_vaes"].append({
                     "filename": fname,
                     "label": label,
                     "size_gb": round(p.stat().st_size / (1024**3), 2),
+                    "from_fallback": is_fb,
                 })
+
+    # 6. Scan refmods/ (tela v0.5.1+ reusable latent RefMod modules)
+    seen_refmods: set[str] = set()
+    for root, is_fb in search_roots:
+        rm_dir = root / "refmods"
+        if not rm_dir.is_dir():
+            continue
+        for p in sorted(rm_dir.glob("*.safetensors")):
+            rm_key = p.stem.lower()
+            if rm_key in seen_refmods:
+                continue
+            hdr, _ = _read_safetensors_header(p)
+            if hdr is None:
+                continue
+            seen_refmods.add(rm_key)
+            meta = hdr.get("__metadata__") if isinstance(hdr.get("__metadata__"), dict) else {}
+            keys = [k.lower() for k in hdr.keys() if k != "__metadata__"]
+            has_audio = any("audio" in k for k in keys) or str(meta.get("has_audio", "")).lower() in ("1", "true")
+            has_visual = any(("image" in k or "video" in k or "visual" in k or "latent" in k) for k in keys) or not has_audio
+            result["available_refmods"].append({
+                "name": p.stem,
+                "filename": p.name,
+                "size_mb": round(p.stat().st_size / (1024**2), 2),
+                "concept": str(meta.get("concept") or ""),
+                "retention": str(meta.get("retention") or ""),
+                "label": str(meta.get("name") or p.stem),
+                "has_audio": has_audio,
+                "has_visual": has_visual,
+                "from_fallback": is_fb,
+                "source_root": str(root),
+            })
 
     cat_map = {c["id"]: c["installed"] for c in result["catalog"]}
     qwen_ok = len(result["available_text_encoders"]) > 0
-    # tela v0.4.6+/v0.4.21 bundles full FP16/F32 encoder inside video_vae_int8_convrot (saves 4.8 GB)
+    # tela v0.4.6+/v0.5.1 bundles full FP16/F32 encoder inside video_vae_int8_convrot (saves 4.8 GB)
     vid_vae_ok = cat_map.get("video_vae_int8", False)
     audio_vae_ok = cat_map.get("audio_vae_fp32", False)
     core_ready = qwen_ok and vid_vae_ok and audio_vae_ok

@@ -57,6 +57,7 @@ REQUIRED_IN_ZIP = (
     "studio/static/i18n.js",
     "studio/static/i18n.css",
     "studio/static/locales/zh-CN.json",
+    "studio/static/locales/zh-TW.json",
     "studio/static/locales/en.json",
 )
 

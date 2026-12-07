@@ -66,6 +66,7 @@ REQUIRED_CORE_FILES: frozenset[str] = frozenset({
     "studio/static/i18n.js",
     "studio/static/i18n.css",
     "studio/static/locales/zh-CN.json",
+    "studio/static/locales/zh-TW.json",
     "studio/static/locales/en.json",
 })
 

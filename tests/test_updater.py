@@ -41,6 +41,7 @@ def _make_valid_release_zip(dst: Path, version_tag: str = "0.3.7", extra_files: 
         "studio/static/i18n.js": b"// i18n\n",
         "studio/static/i18n.css": b"/* css */\n",
         "studio/static/locales/zh-CN.json": b"{}\n",
+        "studio/static/locales/zh-TW.json": b"{}\n",
         "studio/static/locales/en.json": b"{}\n",
     }
     if extra_files:
